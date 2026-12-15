@@ -26,12 +26,12 @@
 #define NB_CREB_TAU_PCREB   5000.0f   // ms, фосфорилирование CREB (минуты)
 #define NB_CREB_TAU_LATE    30000.0f  // ms, поздние гены (часы)
 #define NB_CREB_TAU_STRUCT  300000.0f // ms, структурная пластичность (дни)
-#define NB_CREB_K_CA        0.5f      // полуактивация CaMK по Ca²⁺ (mM)
+#define NB_CREB_K_CA        0.5f      // полуактивация CaMK по Ca²⁺ (uM)
 #define NB_CREB_N_CA        2.0f      // кооперативность Ca²⁺ для CaMK
 #define NB_CREB_DECAY       0.0001f   // базовый распад pCREB (1/ms)
 
 static double nb_creb_transcription_impl(Modifier* m, Segment* s, float dt) {
-    float Ca_i = s->intra_ions[ION_CA];  // mM
+    float Ca_i = s->intra_ions[ION_CA] * MM_TO_UM;  // mM -> uM (same units as NB_CREB_K_CA)
     double pCREB = m->state[0];
     double late = m->state[1];
     double struct_pl = m->state[2];

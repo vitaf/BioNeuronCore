@@ -450,9 +450,9 @@ BIOCORE_DEVICE_CALLABLE double nb_soma_thermal_current(Modifier* m, Segment* s, 
 
 // NB_CREB_Transcription (79): ядерный CREB
 BIOCORE_DEVICE_CALLABLE double nb_creb_transcription_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
-    float Ca_i = s->intra_ions[ION_CA];
+    float Ca_i = s->intra_ions[ION_CA] * MM_TO_UM;  // intra_ions are mM; Kd is in uM
     double pCREB = m->state[0], late = m->state[1], struct_pl = m->state[2];
-    double p_Ca_Kd = (m->state[3] > 0.0f) ? m->state[3] : 0.5f;
+    double p_Ca_Kd = (m->state[3] > 0.0f) ? m->state[3] : 0.5f;  // uM
     float Ca_n = Ca_i * Ca_i, K_n = p_Ca_Kd * p_Ca_Kd;
     float CaMK = Ca_n / (Ca_n + K_n);
     pCREB     += (CaMK * (1.0f - pCREB) / 5000.0f - 0.0001f * pCREB) * dt;
