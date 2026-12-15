@@ -2814,7 +2814,8 @@ BIOCORE_DEVICE_CALLABLE double pmca_current(Modifier* m, Segment* s, float dt, c
     clamp_ions(s->intra_ions, ION_COUNT);
 
     // ATP: 1 ATP на 1 Ca²⁺.
-    s->ATP_level -= I_pump * dt * NA_K_PUMP_ATP_RATE_PA;
+    // NA_K_PUMP_ATP_RATE_PA is per unit charge (Na/K: 1 charge/cycle); PMCA moves 2 charges per Ca2+.
+    s->ATP_level -= 0.5f * I_pump * dt * NA_K_PUMP_ATP_RATE_PA;
     if (s->ATP_level < 0.0f) s->ATP_level = 0.0f;
 
     // Электрогенный (+2 наружу) → гиперполяризующий → отрицательный ток.
