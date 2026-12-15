@@ -51,7 +51,7 @@ static double hunger_sensor_current_impl(Modifier* m, Segment* s, float dt) {
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
 
-    return -(I_Na - I_K);  // Na⁺ вход доминирует → деполяризация
+    return -(I_Na + I_K);  // Na⁺ вход доминирует → деполяризация
 }
 
 extern "C" int biocore_plugin_init() {

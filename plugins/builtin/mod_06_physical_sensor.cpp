@@ -59,7 +59,7 @@ static double physical_sensor_current_impl(Modifier* m, Segment* s, float dt) {
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
-    return -(I_Na - I_K + I_Ca);
+    return -(I_Na + I_K + I_Ca);
 }
 
 extern "C" int biocore_plugin_init() {
