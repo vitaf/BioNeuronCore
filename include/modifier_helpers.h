@@ -1117,7 +1117,7 @@ static inline BIOCORE_HOST_DEVICE float bk_ha_po(float V_mV, float Ca_mol_m3) {
 // Источник: Yuan et al. 2003, Neuron 37:765 (Slack=Slo2.2); γ≈180 пС, EC50≈41 мМ, Hill≈3.4.
 // ═══════════════════════════════════════════════════════════════════════════════
 #define KNA_GAMMA_PS     180.0f   // Slack single-channel γ (пС)
-#define KNA_NA_EC50_MM   0.041f   // Na⁺ EC50 = 41 мМ (Yuan 2003)
+#define KNA_NA_EC50_MM   41.0f    // Na⁺ EC50 = 41 мМ (Yuan 2003)
 #define KNA_HILL         3.4f     // Hill по Na⁺ (Yuan 2003)
 #define KNA_TAU_MS       800.0f   // медленная активация (slow AHP, сотни мс)
 
