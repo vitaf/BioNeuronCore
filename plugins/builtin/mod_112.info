@@ -10,7 +10,7 @@
   "neuron_types": "",
   "subcellular": "",
   "kinetics": "",
-  "function": "Kv7 (KCNQ2/3) — медленный потенциал-зависимый K⁺ канал.\n\nБиология: KCNQ2/KCNQ3 гены, гетеротетрамер 4×(KCNQ2+KCNQ3). Основной нейрональный M-ток.\n\nКинетика: медленная активация (tau_act~100ms, диапазон 50-200ms), без инактивации. V_half=-38mV, k=10mV. PIP2-зависимость: Gq/11→PLCβ→PIP2 depletion→закрытие.\n\nФизиология: регуляция возбудимости, spike frequency adaptation, подпороговый резонанс, входное сопротивление покоя.\n\nПроводимость: одиночный канал ~7pS, плотность 0.5-2.0 mS/cm².\n\nState[0]=m_val, [1]=V_half(-38mV), [2]=k(10mV), [3]=g_max(0.5nS), [4]=tau_act(100ms), [5]=tau_deact(60ms), [6]=PIP2(1.0).\n\nРеференсы: Brown & Passmore (2009) doi:10.1111/j.1476-5381.2009.00349.x; Wang et al. (1998) Science 282:1890-1893.",
+  "function": "Kv7 (KCNQ2/3) — медленный потенциал-зависимый K⁺ канал.\n\nБиология: KCNQ2/KCNQ3 гены, гетеротетрамер 4×(KCNQ2+KCNQ3). Основной нейрональный M-ток.\n\nКинетика: медленная активация (tau_act~100ms, диапазон 50-200ms), без инактивации. V_half=-38mV, k=10mV. PIP2-зависимость: Gq/11→PLCβ→PIP2 depletion→закрытие.\n\nФизиология: регуляция возбудимости, spike frequency adaptation, подпороговый резонанс, входное сопротивление покоя.\n\nПроводимость: одиночный канал ~7pS, плотность 0.5-2.0 mS/cm².\n\nState[0]=m_val, [1]=V_half(-38mV), [2]=k(10mV), [3]=init flag, [4]=tau_act(100ms), [5]=tau_deact(60ms), [6]=PIP2(1.0).\n\nРеференсы: Brown & Passmore (2009) doi:10.1111/j.1476-5381.2009.00349.x; Wang et al. (1998) Science 282:1890-1893.",
   "references": "",
   "name_en": "Kv7 (KCNQ2/3) M-current — slow K⁺, PIP2-dep.",
   "name_zh": "Kv7 (KCNQ2/3) M-电流 — 慢 K⁺, PIP2-依赖",

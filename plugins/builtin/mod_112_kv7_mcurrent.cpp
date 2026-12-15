@@ -26,10 +26,18 @@ static double kv7_mcurrent_current_impl(Modifier* m, Segment* s, float dt) {
     // state[0] = m_val (dynamic activation gate)
     // state[1] = V_half (mV, default -38)
     // state[2] = k_slope (mV, default 10)
-    // state[3] = g_max (nS, default 0.5)
+    // state[3] = init flag (0 = not yet initialized; was documented as g_max, never read)
     // state[4] = tau_act (ms, default 100)
     // state[5] = tau_deact (ms, default 60)
-    // state[6] = PIP2_factor (0-1, default 1.0)
+    // state[6] = PIP2_factor (0-1, default 1.0; 0 after init = depleted -> closed)
+
+    // One-time init: a zero-initialized Modifier has PIP2 = 0, which would keep the
+    // M-current closed forever. Start unset PIP2 at 1.0; an explicit state[6] = 0
+    // written after the first tick still closes the channel.
+    if (m->state[3] == 0.0f) {
+        m->state[3] = 1.0f;
+        if (m->state[6] == 0.0f) m->state[6] = 1.0f;
+    }
     double m_val = m->state[0];
     double V_half = (m->state[1] != 0.0f) ? m->state[1] : -38.0f;
     double k_slope = (m->state[2] > 0.0f)  ? m->state[2] : 10.0f;
@@ -76,5 +84,5 @@ extern "C" int biocore_plugin_init() {
 }
 
 extern "C" const char* biocore_plugin_desc() {
-    return R"BIOCORE({"name":"Kv7 M-ток (KCNQ2/3)","version":"1.0.0","author":"BioNeuronCore","modifiers":[{"id":112,"name":"Kv7 (KCNQ2/3) M-ток — медленный K⁺","category":"Ионные каналы","description":"Kv7 (KCNQ2/3) — медленный потенциал-зависимый K⁺ канал БЕЗ инактивации. Формирует M-ток (muscarinic-sensitive). Медленная активация ~100ms (самый медленный Kv). PIP2-зависимость (state[6]=0→закрыт). Ключевая роль: регуляция возбудимости, spike frequency adaptation, подпороговый резонанс. State[0]=m_val, [1]=V_half(-38mV), [2]=k(10mV), [3]=g_max(0.5nS), [4]=tau_act(100ms), [5]=tau_deact(60ms), [6]=PIP2(1.0). GHK-поток K⁺.","release":false}]})BIOCORE";
+    return R"BIOCORE({"name":"Kv7 M-ток (KCNQ2/3)","version":"1.0.0","author":"BioNeuronCore","modifiers":[{"id":112,"name":"Kv7 (KCNQ2/3) M-ток — медленный K⁺","category":"Ионные каналы","description":"Kv7 (KCNQ2/3) — медленный потенциал-зависимый K⁺ канал БЕЗ инактивации. Формирует M-ток (muscarinic-sensitive). Медленная активация ~100ms (самый медленный Kv). PIP2-зависимость (state[6]=0 после первого тика→закрыт). Ключевая роль: регуляция возбудимости, spike frequency adaptation, подпороговый резонанс. State[0]=m_val, [1]=V_half(-38mV), [2]=k(10mV), [3]=init flag, [4]=tau_act(100ms), [5]=tau_deact(60ms), [6]=PIP2(1.0). GHK-поток K⁺.","release":false}]})BIOCORE";
 }

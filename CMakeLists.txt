@@ -1005,6 +1005,13 @@ set_tests_properties(test_kv_dr PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_kv7_pip2_init tests/test_kv7_pip2_init.cpp)
+target_link_libraries(test_kv7_pip2_init biocore dl)
+target_link_options(test_kv7_pip2_init PRIVATE -rdynamic)
+target_compile_options(test_kv7_pip2_init PRIVATE -O2 -Wall)
+add_test(NAME test_kv7_pip2_init COMMAND test_kv7_pip2_init)
+set_tests_properties(test_kv7_pip2_init PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
 add_executable(test_hcn tests/test_hcn.cpp)
 target_link_libraries(test_hcn biocore dl)
 target_compile_options(test_hcn PRIVATE -O2 -Wall)
