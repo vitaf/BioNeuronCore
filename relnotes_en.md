@@ -1,5 +1,24 @@
 # Release Notes — BioNeuronCore
 
+## Changes (2026-10-13 — 2026-12-15) — BION v15 (double+SoA), larval neuropeptides, composite Nav1.6
+
+### Format: BION v14 → v15 (double migration + SoA)
+- Modifier densities/states/currents → double (bit-exact GPU/CPU parity).
+- Segment.modifiers[]/neurotransmitter[] → SoA (mod_offset/nt_offset + g_mod_storage/g_nt_storage). sizeof(Segment) 288→312, Synapse 1512.
+
+### Drosophila larval neuropeptides (#153)
+- 14 NT slots (NPF/Dms/CRZ/CAPA/DH44/DH31/DILP/PTTH/EH/ITP/octopamine/tyramine).
+- 7 GPCR + 2 GC (EHR/ITPR) + 2 RTK (InR/Torso); DCV release (Syt7).
+
+### Composite Nav1.6 (#126 STN)
+- Nav1.6 = α (native V½ Mercer −34.6/−54.8, k 7.3/4.3) + β4 (247) + Ankyrin-G (248) + p38 MAPK (249).
+- STN pacemaker 20 Hz (NeuronDynamics 14/14).
+
+### Full-morphology GPU parity (#151)
+- 8M segments, max_delta 0.043 mV (threshold 5 mV).
+
+
+
 ## Changes (2026-10-09 — 2026-10-12) — CPG alternation (d→d fix) + CUDA 13
 
 ### Tadpole CPG — alternation 0→4 switches

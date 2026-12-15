@@ -4,7 +4,7 @@
 
 BioNeuronCore is an engine for biologically realistic simulation of neural networks in C++17 with SYCL 2020 (Intel oneAPI DPC++). Computation runs on the GPU (Intel, NVIDIA, AMD), with the possibility of future translation to FPGA (Xilinx Vitis HLS). The code is built around the principle of a **segmented neuron model**: each neuron consists of independent electrical compartments (segments) connected by intracellular links.
 
-**File format:** BION v12 (MAX_MODIFIERS=32, backward compatible with v3-v11). **Version:** v0.20.0. **Tests:** 156. **Modifiers:** 198.
+**File format:** BION v15 (MAX_MODIFIERS=32, backward compatible with v3-v14). **Version:** v0.21.0. **Tests:** 36. **Modifiers:** 250.
 
 ## Key capabilities
 

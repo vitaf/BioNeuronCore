@@ -4,13 +4,13 @@
 
 BioNeuronCore 是基于 C++17 与 SYCL 2020（Intel oneAPI DPC++）的生物真实神经网络模拟引擎。计算在 GPU（Intel、NVIDIA、AMD）上执行，并可未来转译至 FPGA（Xilinx Vitis HLS）。代码围绕**分段神经元模型**这一原则构建：每个神经元由通过细胞内连接相连的独立电学区室（分段）组成。
 
-**文件格式：** BION v12（MAX_MODIFIERS=32，向后兼容 v3-v11）。**版本：** v0.20.0。**测试：** 156。**修饰符：** 198。
+**文件格式：** BION v15（MAX_MODIFIERS=32，向后兼容 v3-v11）。**版本：** v0.21.0。**测试：** 156。**修饰符：** 250。
 
 ## 核心能力
 
 | 模式 | 常量 | 说明 |
 |-------|-----------|----------|
-| **BIOLOGICAL** | `MODE_BIOLOGICAL` (0) | 全部 198 种修饰符类型均使用经过生物学校准的模型（Hodgkin-Huxley、神经递质受体、泵、信号级联、Ca²⁺/K⁺/Cl⁻ 稳态、节律发生通道、46 个基因的基因表达、Cx36、TRP/伤害感受器、转运体、AQP4）。 |
+| **BIOLOGICAL** | `MODE_BIOLOGICAL` (0) | 全部 250 种修饰符类型均使用经过生物学校准的模型（Hodgkin-Huxley、神经递质受体、泵、信号级联、Ca²⁺/K⁺/Cl⁻ 稳态、节律发生通道、46 个基因的基因表达、Cx36、TRP/伤害感受器、转运体、AQP4）。 |
 | **ARBITRARY** | `MODE_ARBITRARY` (1) | 用户可以用自己的函数覆盖任意修饰符。用户修饰符（ID 0–127，整个范围为插件式）优先于生物修饰符。 |
 
 ### CPU/GPU 后端
@@ -61,7 +61,7 @@ BioNeuronCore 是基于 C++17 与 SYCL 2020（Intel oneAPI DPC++）的生物真�
 - 不应期
 - 易化与抑制
 
-### 修饰符：198 种类型
+### 修饰符：250 种类型
 
 #### 基础（8 种类型）
 | 类型 | 功能 |
@@ -234,7 +234,7 @@ Na⁺、K⁺、Ca²⁺、Cl⁻、Mg²⁺、A⁻（大阴离子）、H⁺（质�
 | `test_gpu_backend` | GPU 后端：dlopen、初始化、CPU↔GPU 切换、刺激 | 10 |
 | `test_delay_buffer` | GPU 延迟缓冲：环形缓冲、上下文切换 | 6 |
 | `test_v3v4_migration` | BION v3→v4 迁移：向后兼容、direction、新字段 | 8 |
-| `test_all_modifiers` | 全部 198 种修饰符类型：注册与参数校验 | 8 |
+| `test_all_modifiers` | 全部 250 种修饰符类型：注册与参数校验 | 8 |
 | `test_diffusion` | 分段间扩散：离子、ATP、温度（按菲克定律） | 6 |
 | `test_stimuli` | 刺激：I_clamp、电压钳、ramp、离子/配体注入 | 10 |
 | `test_parametric_overrides` | 参数覆盖：覆盖修饰符参数 | 8 |

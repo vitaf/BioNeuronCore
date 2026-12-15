@@ -1,5 +1,24 @@
 # Release Notes — BioNeuronCore
 
+## Изменения (2026-10-13 — 2026-12-15) — BION v15 (double+SoA), нейропептиды личинки, составной Nav1.6
+
+### Формат: BION v14 → v15 (double-миграция + SoA)
+- Плотности/состояния/токи модификаторов → double (GPU/CPU паритет бит-в-бит).
+- Segment.modifiers[]/neurotransmitter[] → SoA (mod_offset/nt_offset + g_mod_storage/g_nt_storage). sizeof(Segment) 288→312, Synapse 1512.
+
+### Нейропептиды личинки дрозофилы (#153)
+- 14 NT-слотов (NPF/Dms/CRZ/CAPA/DH44/DH31/DILP/PTTH/EH/ITP/октопамин/тирамин).
+- 7 GPCR + 2 GC (EHR/ITPR) + 2 RTK (InR/Torso); DCV-выброс (Syt7).
+
+### Составной Nav1.6 (#126 STN)
+- Nav1.6 = α (нативный V½ Mercer −34.6/−54.8, k 7.3/4.3) + β4 (247) + Ankyrin-G (248) + p38 MAPK (249).
+- STN пейсмейкер 20 Гц (NeuronDynamics 14/14).
+
+### GPU-паритет полной морфологии (#151)
+- 8M сегментов, max_delta 0.043 мВ (порог 5 мВ).
+
+
+
 ## Изменения (2026-10-09 — 2026-10-12) — CPG альтернация (d→d фикс) + CUDA 13
 
 ### CPG головастика — альтернация 0→4 switches
