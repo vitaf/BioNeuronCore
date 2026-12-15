@@ -1387,8 +1387,11 @@ static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Seg
         double P_Cl = ghk_single_channel_P(p_gamma_ps, 1.0f, GHK_CBAR_CL_MM);
         double flux_Cl = ghk_anion(V, s->intra_ions[ION_CL], s->extra_ions[ION_CL]);
         double I_Cl = P_Cl * flux_Cl * N * open_prob * mod_scale * A_TO_PA;
+        // Anion (z = -1): Cl- entering the cell leaves the extracellular space.
         s->intra_ions[ION_CL] += (I_Cl * dt) / cpm;
+        s->extra_ions[ION_CL] -= (I_Cl * dt) / (cpm * EXTRA_VOLUME_RATIO);
         clamp_ions(s->intra_ions, ION_COUNT);
+        clamp_ions(s->extra_ions, ION_COUNT);
         return -I_Cl;
     } else {
         double P_Na, P_K, P_Ca;
@@ -1399,14 +1402,18 @@ static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Seg
 
         s->intra_ions[ION_NA] -= (I_Na * dt) / cpm;
         s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
+        s->extra_ions[ION_NA] += (I_Na * dt) / (cpm * EXTRA_VOLUME_RATIO);
+        s->extra_ions[ION_K]  += (I_K  * dt) / (cpm * EXTRA_VOLUME_RATIO);
 
         if (P_Ca_ratio > 0.0f) {
             double I_Ca = P_Ca * ghk_divalent(V, s->intra_ions[ION_CA], s->extra_ions[ION_CA]) * N * open_prob * mod_scale * A_TO_PA;
             I_total += I_Ca;
             s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
+            s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
         }
 
         clamp_ions(s->intra_ions, ION_COUNT);
+        clamp_ions(s->extra_ions, ION_COUNT);
         return -I_total;
     }
 }
@@ -1500,7 +1507,9 @@ static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s
     double I_K = I_A * A_TO_PA;
 
     s->intra_ions[ION_K] -= (I_K * dt) / cpm;
+    s->extra_ions[ION_K] += (I_K * dt) / (cpm * EXTRA_VOLUME_RATIO);
     clamp_ions(s->intra_ions, ION_COUNT);
+    clamp_ions(s->extra_ions, ION_COUNT);
 
     return -I_K;
 }

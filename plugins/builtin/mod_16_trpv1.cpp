@@ -54,7 +54,11 @@ static double trpv1_current_impl(Modifier* m, Segment* s, float dt) {
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpm;
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
+    s->extra_ions[ION_NA] += (I_Na * dt) / (cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_K]  += (I_K  * dt) / (cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
+    plugin_clamp_ions(s->extra_ions, ION_COUNT);
 
     return -(I_Na + I_K + I_Ca);
 }
