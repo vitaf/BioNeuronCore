@@ -72,20 +72,28 @@ BIOCORE_DEVICE_CALLABLE double hiscl_current(Modifier* m, Segment* s, float dt, 
 
 BIOCORE_DEVICE_CALLABLE double nmda_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     // ✅ ДОСТОВЕРНО — NMDA GluN1/GluN2A (взрослый, Mayer & Westbrook 1987): P_Ca/P_Na ≈ 10.6, P_K/P_Na ≈ 1. Mg²⁺-блок (Woodhull) + CDI (Ca²⁺/CaM).
-    double I = ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
-    // Mg²⁺ блок: 1/(1 + ([Mg]/K_0)·exp(−δ·z·F·V/RT)), [Mg]=1 мМ.
-    float mg_block = 1.0f / (1.0f + (1.0f / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block * nmda_cdi_coagonist(m, s, dt);
+    // Mg2+ block (Woodhull): 1/(1 + ([Mg]o/K_0)*exp(-delta*z*F*V/RT)), [Mg]o from extra_ions (fallback 1 mM).
+    float mg = s->extra_ions[ION_MG];
+    if (mg < 0.01f) mg = 1.0f;
+    float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
+    double cdi = nmda_cdi_coagonist(m, s, dt);
+    // Block and CDI go in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, (float)(mg_block * cdi));
 }
 
 BIOCORE_DEVICE_CALLABLE double nmda2b_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     // ✅ ДОСТОВЕРНО — NMDA GluN1/GluN2B (эмбриональный, Xenopus dIN): медленная деактивация
     // τ_decay 150 мс → длинные NMDA-EPSP (Roberts & Tunstall 1990). Тот же GHK Na/K/Ca + Mg²⁺-блок + CDI.
-    double I = ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA2B_TAU_RISE_MS, NMDA2B_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
-    float mg_block = 1.0f / (1.0f + (1.0f / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block * nmda_cdi_coagonist(m, s, dt);
+    float mg = s->extra_ions[ION_MG];
+    if (mg < 0.01f) mg = 1.0f;
+    float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
+    double cdi = nmda_cdi_coagonist(m, s, dt);
+    // Block and CDI go in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA2B_TAU_RISE_MS, NMDA2B_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, (float)(mg_block * cdi));
 }
 
 BIOCORE_DEVICE_CALLABLE double kainate_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
@@ -266,12 +274,13 @@ BIOCORE_DEVICE_CALLABLE double mrgpr_current(Modifier* m, Segment* s, float dt, 
 // ✅ ДОСТОВЕРНО — Moradi A/B/C/g/z + Q10 + spk_proxy заменены на честный ionotropic + Mg-блок
 // (single-source с типом 9). Читает neurotransmitter[NT_GLUTAMATE], не V_m-суррогат.
 BIOCORE_DEVICE_CALLABLE double nb_nmda_moradi_full_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
-    double I = ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
     float mg = s->extra_ions[ION_MG];
     if (mg < 0.01f) mg = 1.0f;
     float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block;
+    // Block goes in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, mg_block);
 }
 
 // NB_AMPA_STA (64): AMPA (GluA2, Traynelis 2010). STA-oscillator/spk-суррогат убраны.
@@ -356,12 +365,13 @@ BIOCORE_DEVICE_CALLABLE double nb_ampa_destexhe_current(Modifier* m, Segment* s,
 // NB_NMDA_Destexhe (72): NMDA (Mayer & Westbrook 1987) + Mg²⁺-блок. spk-суррогат убран.
 // ✅ ДОСТОВЕРНО — честный ionotropic + Mg-блок (single-source с типом 9), читает neurotransmitter[NT_GLUTAMATE].
 BIOCORE_DEVICE_CALLABLE double nb_nmda_destexhe_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
-    double I = ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
     float mg = s->extra_ions[ION_MG];
     if (mg < 0.01f) mg = 1.0f;
     float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block;
+    // Block goes in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, mg_block);
 }
 
 // NB_GABAA_Destexhe (73): GABAA — Cl⁻-анионный канал (тормозной, E_rev=E_Cl). spk-суррогат убран.
@@ -389,12 +399,12 @@ BIOCORE_DEVICE_CALLABLE double nb_msn_nmdar_current(Modifier* m, Segment* s, flo
             break;
         }
     }
-    double I = ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS, 0.0f, M_NMDA1);
     float mg = s->extra_ions[ION_MG];
     if (mg < 0.01f) mg = 1.0f;
     float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * exp(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block;
+    // D1 scaling and Mg2+ block go in as mod_scale, so the ion fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, st, NMDA_GAMMA_PS, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS, 0.0f, M_NMDA1 * mg_block);
 }
 
 // NB_MsnAMPAR (76): AMPA (GluA2, Traynelis 2010) + D2-модуляция (стриатум MSN).

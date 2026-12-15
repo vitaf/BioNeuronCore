@@ -271,6 +271,13 @@ add_executable(test_nb_receptors tests/test_nb_receptors.cpp)
 target_link_libraries(test_nb_receptors biocore)
 target_compile_options(test_nb_receptors PRIVATE -O2 -Wall)
 
+add_executable(test_nmda_mg_ion_flux tests/test_nmda_mg_ion_flux.cpp)
+target_link_libraries(test_nmda_mg_ion_flux biocore dl)
+target_link_options(test_nmda_mg_ion_flux PRIVATE -rdynamic)
+target_compile_options(test_nmda_mg_ion_flux PRIVATE -O2 -Wall)
+add_test(NAME test_nmda_mg_ion_flux COMMAND test_nmda_mg_ion_flux)
+set_tests_properties(test_nmda_mg_ion_flux PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
 add_executable(test_molecular_cascades tests/test_molecular_cascades.cpp)
 target_link_libraries(test_molecular_cascades biocore)
 target_compile_options(test_molecular_cascades PRIVATE -O2 -Wall)

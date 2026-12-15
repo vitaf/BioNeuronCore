@@ -15,10 +15,15 @@
 static double nmda_current_impl(Modifier* m, Segment* s, float dt) {
     // ✅ ДОСТОВЕРНО — NMDA GluN1/GluN2A (Mayer & Westbrook 1987): единый источник параметров (units.h),
     // как в fallback. Mg²⁺-блок (Woodhull) + CDI (Ca²⁺/CaM) + глицин-коагонист (насыщен).
-    double I = ionotropic_ghk_current(m, s, dt, 1.0f, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     0, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
-    float mg_block = 1.0f / (1.0f + (1.0f / NMDA_MG_K0_MM) * expf(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block * nmda_cdi_coagonist(m, s, dt);
+    // [Mg2+]o from extra_ions (fallback 1 mM, as in the NB_* NMDA variants).
+    float mg = s->extra_ions[ION_MG];
+    if (mg < 0.01f) mg = 1.0f;
+    float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * expf(-NMDA_MG_COEF_PER_MV * s->V_m));
+    double cdi = nmda_cdi_coagonist(m, s, dt);
+    // Block and CDI go in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, 1.0f, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  0, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, (float)(mg_block * cdi));
 }
 
 extern "C" int biocore_plugin_init() {
