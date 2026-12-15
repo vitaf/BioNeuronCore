@@ -307,6 +307,11 @@ target_link_libraries(test_consolidation biocore)
 target_compile_options(test_consolidation PRIVATE -O2 -Wall)
 add_test(NAME test_consolidation COMMAND test_consolidation)
 
+add_executable(test_consolidation_slot_reuse tests/test_consolidation_slot_reuse.cpp)
+target_link_libraries(test_consolidation_slot_reuse biocore)
+target_compile_options(test_consolidation_slot_reuse PRIVATE -O2 -Wall)
+add_test(NAME test_consolidation_slot_reuse COMMAND test_consolidation_slot_reuse)
+
 add_executable(test_gene_registration tests/test_gene_registration.cpp)
 target_link_libraries(test_gene_registration biocore)
 target_compile_options(test_gene_registration PRIVATE -O2 -Wall)

@@ -279,6 +279,11 @@ uint32_t ConsolidationThread::applyPendingEvents(Segment* segments, uint32_t* nu
                 for (uint32_t s = 0; s < *num_synapses_ptr; s++) {
                     if (synapses[s].id == 0) {
                         // Переиспользуем tombstone
+                        // Clear stale fields (autoreceptors, receptor gating states, extra receptors, release_amount)
+                        // while preserving the SoA cleft NT offset.
+                        uint32_t saved_nt_offset = synapses[s].nt_offset;
+                        memset(&synapses[s], 0, sizeof(Synapse));
+                        synapses[s].nt_offset = saved_nt_offset;
                         synapses[s].id = (uint32_t)((*num_synapses_ptr + 1) * 1000 + s);
                         synapses[s].pre_segment = evt->segment_a;
                         synapses[s].post_segment = evt->segment_b;
@@ -313,6 +318,10 @@ uint32_t ConsolidationThread::applyPendingEvents(Segment* segments, uint32_t* nu
                 }
                 if (!found && *num_synapses_ptr < max_synapses) {
                     uint32_t idx = (*num_synapses_ptr)++;
+                    // Clear stale fields while preserving the SoA cleft NT offset.
+                    uint32_t saved_nt_offset = synapses[idx].nt_offset;
+                    memset(&synapses[idx], 0, sizeof(Synapse));
+                    synapses[idx].nt_offset = saved_nt_offset;
                     synapses[idx].id = (uint32_t)((*num_synapses_ptr) * 1000 + idx);
                     synapses[idx].pre_segment = evt->segment_a;
                     synapses[idx].post_segment = evt->segment_b;
