@@ -1032,6 +1032,13 @@ set_tests_properties(test_ca_l_type PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_cdi_zero_init tests/test_cdi_zero_init.cpp)
+target_link_libraries(test_cdi_zero_init biocore dl)
+target_link_options(test_cdi_zero_init PRIVATE -rdynamic)
+target_compile_options(test_cdi_zero_init PRIVATE -O2 -Wall)
+add_test(NAME test_cdi_zero_init COMMAND test_cdi_zero_init)
+set_tests_properties(test_cdi_zero_init PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
 add_executable(test_camp_pka tests/test_camp_pka.cpp)
 target_link_libraries(test_camp_pka biocore dl)
 target_compile_options(test_camp_pka PRIVATE -O2 -Wall)

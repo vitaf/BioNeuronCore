@@ -619,7 +619,7 @@ BIOCORE_DEVICE_CALLABLE double calcineurin_current(Modifier* m, Segment* s, floa
 // ==================== L-TYPE Ca²⁺ CHANNEL (Cav1.x, HVA) ============================
 // Высокопороговый (активация >-30mV), медленная инактивация, дигидропиридин-чувств.
 // Критичен для STDP: добавляет Ca²⁺ при постспайке, усиливает CaMKII.
-// state[]: [0]=m, [1]=h (slow inactivation), [2]=g_Ca, [3]=V½_m, [4]=k_m
+// state[]: [0]=m, [1]=h (slow inactivation), [2]=g_Ca, [3]=V½_m, [4]=k_m, [5]=h_CDI, [6]=init flag
 // Порог активации около -25mV (выше чем у обычного Ca²⁺)
 
 BIOCORE_DEVICE_CALLABLE double ca_l_type_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
@@ -628,6 +628,15 @@ BIOCORE_DEVICE_CALLABLE double ca_l_type_current(Modifier* m, Segment* s, float 
     double Vhalf = (m->state[3] != 0.0f) ? -fabs(m->state[3]) : -11.0f; // HVA (Cav1.2)
     double k = (m->state[4] > 0.0f) ? m->state[4] : 6.9f;  // slope (Cav1.2, 2 мМ Ca²⁺)
     double gamma_ps = (m->state[2] > 0.0f) ? m->state[2] : 25.0f;  // γ (пС, L-type)
+
+    // state[6] = one-time init flag. Modifiers are zero-initialized, but h_VDI
+    // (state[1]) and h_CDI (state[5]) are availabilities (1 = not inactivated):
+    // start them at 1 on the first tick unless they were set explicitly.
+    if (m->state[6] == 0.0f) {
+        m->state[6] = 1.0f;
+        if (m->state[1] == 0.0f) m->state[1] = 1.0f;
+        if (m->state[5] == 0.0f) m->state[5] = 1.0f;
+    }
 
     // Активация: Boltzmann, высокий порог
     float m_inf = 1.0f / (1.0f + exp(-(V - Vhalf) / (k + 1e-6f)));
