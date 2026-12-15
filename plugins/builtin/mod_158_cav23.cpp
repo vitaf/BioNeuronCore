@@ -53,8 +53,8 @@ static double cav23_current_impl(Modifier* m, Segment* s, float dt) {
 
     float vol = segment_volume(s);
     float cpm = charge_per_mole(vol);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpm;
-    s->extra_ions[ION_CA] += (I_Ca * dt) / (cpm * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
     plugin_clamp_ions(s->extra_ions, ION_COUNT);
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
 

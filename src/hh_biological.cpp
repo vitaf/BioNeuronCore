@@ -1202,8 +1202,8 @@ BIOCORE_DEVICE_CALLABLE double cng_current(Modifier* m, Segment* s, float dt, co
     double cpv = FARADAY_CONST * vol / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv;
     s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv;
-    s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT);
     clamp_ions(s->intra_ions, ION_COUNT);
 
@@ -1350,8 +1350,8 @@ BIOCORE_DEVICE_CALLABLE double cav23_current(Modifier* m, Segment* s, float dt, 
 
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv;
-    s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT);
     clamp_ions(s->intra_ions, ION_COUNT);
 
@@ -1524,7 +1524,7 @@ BIOCORE_DEVICE_CALLABLE double trpc4_current(Modifier* m, Segment* s, float dt, 
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv; s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv; s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv); s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT); clamp_ions(s->intra_ions, ION_COUNT);
     return -(I_Na + I_Ca);
 }
@@ -1549,7 +1549,7 @@ BIOCORE_DEVICE_CALLABLE double trpc3_current(Modifier* m, Segment* s, float dt, 
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv; s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv; s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv); s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT); clamp_ions(s->intra_ions, ION_COUNT);
     return -(I_Na + I_Ca);
 }
@@ -1574,7 +1574,7 @@ BIOCORE_DEVICE_CALLABLE double trpm7_current(Modifier* m, Segment* s, float dt, 
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv; s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv; s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv); s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT); clamp_ions(s->intra_ions, ION_COUNT);
     return -(I_Na + I_Ca);
 }
@@ -1784,7 +1784,7 @@ BIOCORE_DEVICE_CALLABLE double trpc5_current(Modifier* m, Segment* s, float dt, 
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv; s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv; s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv); s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT); clamp_ions(s->intra_ions, ION_COUNT);
     return -(I_Na + I_Ca);
 }
@@ -1904,8 +1904,8 @@ BIOCORE_DEVICE_CALLABLE double cav22_current(Modifier* m, Segment* s, float dt, 
     double I_Ca = I_A * A_TO_PA;
     double vol = seg_volume(s);
     double cpv = FARADAY_CONST * vol / 1000.0;
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv;
-    s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     clamp_ions(s->extra_ions, ION_COUNT); clamp_ions(s->intra_ions, ION_COUNT);
     return -I_Ca;
 }
