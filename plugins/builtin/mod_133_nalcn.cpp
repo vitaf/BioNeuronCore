@@ -48,7 +48,7 @@ static double nalcn_current_impl(Modifier* m, Segment* s, float dt) {
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
     plugin_clamp_ions(s->extra_ions, ION_COUNT);
 
-    return -(Ina - Ik + Ica);
+    return -(Ina + Ik + Ica);
 }
 
 extern "C" int biocore_plugin_init() {

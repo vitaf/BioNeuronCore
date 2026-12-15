@@ -1267,6 +1267,18 @@ set_tests_properties(test_can PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_nonselective_k_sign tests/test_nonselective_k_sign.cpp)
+target_link_libraries(test_nonselective_k_sign biocore dl)
+target_link_options(test_nonselective_k_sign PRIVATE -rdynamic)
+target_compile_options(test_nonselective_k_sign PRIVATE -O2 -Wall)
+target_compile_definitions(test_nonselective_k_sign PRIVATE BIOCORE_PLUGIN_DIR="${PLUGIN_OUTPUT_DIR}")
+add_dependencies(test_nonselective_k_sign builtin_plugins)
+add_test(NAME test_nonselective_k_sign COMMAND test_nonselective_k_sign)
+set_tests_properties(test_nonselective_k_sign PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 60
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 add_executable(test_pkd2l1 tests/test_pkd2l1.cpp)
 target_link_libraries(test_pkd2l1 biocore dl)
 target_compile_options(test_pkd2l1 PRIVATE -O2 -Wall)

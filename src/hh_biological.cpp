@@ -560,7 +560,7 @@ BIOCORE_DEVICE_CALLABLE double physical_sensor_current(Modifier* m, Segment* s, 
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
     clamp_ions(s->intra_ions, ION_COUNT);
-    return -(I_Na - I_K + I_Ca);
+    return -(I_Na + I_K + I_Ca);
 }
 
 // ==================== CaMKII (Ca²⁺/кальмодулин-зависимая киназа II) ====================
@@ -2379,10 +2379,11 @@ BIOCORE_DEVICE_CALLABLE double pir_hcn_current(Modifier* m, Segment* s, float dt
     double cpm = FARADAY_CONST * volume / 1000.0;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpm;
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
-    s->extra_ions[ION_NA] -= (I_Na * dt) / (cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_NA] += (I_Na * dt) / (cpm * EXTRA_VOLUME_RATIO);
     s->extra_ions[ION_K]  += (I_K  * dt) / (cpm * EXTRA_VOLUME_RATIO);
+    clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
-    return -(I_Na - I_K);
+    return -(I_Na + I_K);
 }
 
 // ==================== PIR (93): Постингибирующий отскок (сохранён) ==========
@@ -2414,7 +2415,7 @@ BIOCORE_DEVICE_CALLABLE double hunger_sensor_current(Modifier* m, Segment* s, fl
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpm;
     s->intra_ions[ION_K]  -= (I_K  * dt) / cpm;
     clamp_ions(s->intra_ions, ION_COUNT);
-    return -(I_Na - I_K);
+    return -(I_Na + I_K);
 }
 
 // ==================== LIGHT (95): Фоторецептор ====================
@@ -3962,7 +3963,7 @@ BIOCORE_DEVICE_CALLABLE double nalcn_current(Modifier* m, Segment* s, float dt, 
     clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
 
-    return -(Ina - Ik + Ica);
+    return -(Ina + Ik + Ica);
 }
 
 // ==================== CAN (TRPM4/5): Ca²⁺-активируемый неселективный катионный ====================
@@ -4003,7 +4004,7 @@ BIOCORE_DEVICE_CALLABLE double can_current(Modifier* m, Segment* s, float dt, co
     clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
 
-    return -(Ina - Ik);
+    return -(Ina + Ik);
 }
 
 // ==================== PKD2L1 (TRPP3): Ca²⁺-предпочитающий механосенсор CSF ====================

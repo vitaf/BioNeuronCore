@@ -46,7 +46,7 @@ static double can_current_impl(Modifier* m, Segment* s, float dt) {
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
     plugin_clamp_ions(s->extra_ions, ION_COUNT);
 
-    return -(Ina - Ik);
+    return -(Ina + Ik);
 }
 
 extern "C" int biocore_plugin_init() {
