@@ -1285,6 +1285,18 @@ set_tests_properties(test_cav13 PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_ca_extra_conservation tests/test_ca_extra_conservation.cpp)
+target_link_libraries(test_ca_extra_conservation biocore dl)
+target_link_options(test_ca_extra_conservation PRIVATE -rdynamic)
+target_compile_options(test_ca_extra_conservation PRIVATE -O2 -Wall)
+target_compile_definitions(test_ca_extra_conservation PRIVATE BIOCORE_PLUGIN_DIR="${PLUGIN_OUTPUT_DIR}")
+add_dependencies(test_ca_extra_conservation builtin_plugins)
+add_test(NAME test_ca_extra_conservation COMMAND test_ca_extra_conservation)
+set_tests_properties(test_ca_extra_conservation PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 60
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 add_executable(test_pir_ttype tests/test_pir_ttype.cpp)
 target_link_libraries(test_pir_ttype biocore dl)
 target_compile_options(test_pir_ttype PRIVATE -O2 -Wall)
