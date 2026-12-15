@@ -1104,6 +1104,18 @@ set_tests_properties(test_cng PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_ca_valence_flux tests/test_ca_valence_flux.cpp)
+target_link_libraries(test_ca_valence_flux biocore dl)
+target_link_options(test_ca_valence_flux PRIVATE -rdynamic)
+target_compile_options(test_ca_valence_flux PRIVATE -O2 -Wall)
+target_compile_definitions(test_ca_valence_flux PRIVATE BIOCORE_PLUGIN_DIR="${PLUGIN_OUTPUT_DIR}")
+add_dependencies(test_ca_valence_flux builtin_plugins)
+add_test(NAME test_ca_valence_flux COMMAND test_ca_valence_flux)
+set_tests_properties(test_ca_valence_flux PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 60
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 add_executable(test_kv11 tests/test_kv11.cpp)
 target_link_libraries(test_kv11 biocore dl)
 target_compile_options(test_kv11 PRIVATE -O2 -Wall)

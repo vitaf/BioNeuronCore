@@ -29,7 +29,7 @@ static double trpm7_current_impl(Modifier* m, Segment* s, float dt) {
     float vol = segment_volume(s);
     float cpv = FARADAY_CONST * vol / 1000.0f;
     s->intra_ions[ION_NA] -= (I_Na * dt) / cpv; s->extra_ions[ION_NA] += (I_Na * dt) / (cpv * EXTRA_VOLUME_RATIO);
-    s->intra_ions[ION_CA] -= (I_Ca * dt) / cpv; s->extra_ions[ION_CA] += (I_Ca * dt) / (cpv * EXTRA_VOLUME_RATIO);
+    s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpv); s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpv * EXTRA_VOLUME_RATIO);
     plugin_clamp_ions(s->extra_ions, ION_COUNT); plugin_clamp_ions(s->intra_ions, ION_COUNT);
     return -(I_Na + I_Ca);
 }
