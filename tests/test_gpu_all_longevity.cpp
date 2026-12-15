@@ -18,6 +18,7 @@
 #include <algorithm>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -59,6 +60,13 @@ static float raw_read_float(const Segment* seg, int byte_offset) {
     return val;
 }
 
+// Чтение double через сырой offset (V_m/I_buffer/ионы — double после BION v14)
+static double raw_read_double(const Segment* seg, int byte_offset) {
+    double val;
+    memcpy(&val, (const char*)seg + byte_offset, 8);
+    return val;
+}
+
 static void dump_segment(Segment* seg, uint32_t idx, const char* label) {
     printf("[%s DUMP seg=%u]\n", label, idx);
     printf("  V_m=%.4f I_buf=%.6f\n", raw_read_float(seg, 40), raw_read_float(seg, 912));
@@ -87,30 +95,30 @@ static void dump_segment(Segment* seg, uint32_t idx, const char* label) {
 
 static bool has_nan(Segment* segs, uint32_t N) {
     for (uint32_t i = 0; i < N; i++) {
-        if (std::isnan(raw_read_float(&segs[i], 40))) return true;   // V_m
-        if (std::isnan(raw_read_float(&segs[i], 912))) return true;  // I_buffer
-        for (int j = 0; j < 5; j++) {  // ION_COUNT=5
-            if (std::isnan(raw_read_float(&segs[i], 44 + 4*j))) return true;  // intra_ions
-            if (std::isnan(raw_read_float(&segs[i], 64 + 4*j))) return true;  // extra_ions
+        if (std::isnan(raw_read_double(&segs[i], 40))) return true;    // V_m (double)
+        if (std::isnan(raw_read_double(&segs[i], 3128))) return true;  // I_buffer (double)
+        for (int j = 0; j < ION_COUNT; j++) {
+            if (std::isnan(raw_read_double(&segs[i], 48 + 8*j))) return true;   // intra_ions (double)
+            if (std::isnan(raw_read_double(&segs[i], 112 + 8*j))) return true;  // extra_ions (double)
         }
     }
     return false;
 }
 
 static void print_stats(Segment* segs, uint32_t N, uint64_t tick, const char* label) {
-    float v_min = 999, v_max = -999, v_sum = 0;
+    double v_min = 999, v_max = -999, v_sum = 0;
     int nan_count = 0;
     for (uint32_t i = 0; i < N; i++) {
-        float v = raw_read_float(&segs[i], 40);  // offsetof(V_m) = 40
+        double v = raw_read_double(&segs[i], 40);  // offsetof(V_m) = 40, double
         if (std::isnan(v)) { nan_count++; continue; }
         v_sum += v;
         if (v < v_min) v_min = v;
         if (v > v_max) v_max = v;
     }
-    // intra_ions[0..4] на offset 44, extra_ions[0..4] на offset 64
-    float na_i = raw_read_float(&segs[0], 44);   // intra_ions[0] = Na+
-    float k_i  = raw_read_float(&segs[0], 48);   // intra_ions[1] = K+
-    float k_o  = raw_read_float(&segs[0], 68);   // extra_ions[1] = K+
+    // intra_ions/extra_ions — double (offset 48 / 112)
+    double na_i = raw_read_double(&segs[0], 48);   // intra_ions[0] = Na+
+    double k_i  = raw_read_double(&segs[0], 56);   // intra_ions[1] = K+
+    double k_o  = raw_read_double(&segs[0], 120);  // extra_ions[1] = K+
     printf("[%s tick=%llu] V_m: avg=%.2f [%.2f..%.2f] NaN=%d Na_i=%.4f K_i=%.4f K_o=%.4f\n",
            label, (unsigned long long)tick, v_sum / (N - nan_count), v_min, v_max, nan_count,
            na_i, k_i, k_o);
@@ -134,20 +142,20 @@ static std::string make_test_network(const char* path) {
         s.extra_ions[0]=0.140f; s.extra_ions[1]=0.005f; s.extra_ions[2]=0.0012f;
         s.extra_ions[3]=0.130f; s.extra_ions[4]=0.002f;
         s.modifier_count = 6;
-        s.modifiers[0].type = MOD_AXON_NAV12;     s.modifiers[0].density = 15.6f;  // Nav1.2 (Na)
-        s.modifiers[1].type = MOD_KV21;           s.modifiers[1].density = 3.84f;  // Kv1.1 (K DR)
-        s.modifiers[2].type = MOD_PUMP_NAK;       s.modifiers[2].density = 0.2f;   // Na/K pump
-        s.modifiers[3].type = MOD_K2P_LEAK;       s.modifiers[3].density = 0.03f;  // K2P leak
-        s.modifiers[4].type = MOD_GLIAL_KIR41;    s.modifiers[4].density = 0.3f;   // Glial Kir4.1 (K+ uptake)
-        s.modifiers[5].type = MOD_GLIAL_NAK_PUMP; s.modifiers[5].density = 0.2f;   // Glial Na/K-ATPase α2 (K+ return)
+        seg_modifier(&s, 0).type = MOD_AXON_NAV12;     seg_modifier(&s, 0).density = 15.6f;  // Nav1.2 (Na)
+        seg_modifier(&s, 1).type = MOD_KV21;           seg_modifier(&s, 1).density = 3.84f;  // Kv1.1 (K DR)
+        seg_modifier(&s, 2).type = MOD_PUMP_NAK;       seg_modifier(&s, 2).density = 0.2f;   // Na/K pump
+        seg_modifier(&s, 3).type = MOD_K2P_LEAK;       seg_modifier(&s, 3).density = 0.03f;  // K2P leak
+        seg_modifier(&s, 4).type = MOD_GLIAL_KIR41;    seg_modifier(&s, 4).density = 0.3f;   // Glial Kir4.1 (K+ uptake)
+        seg_modifier(&s, 5).type = MOD_GLIAL_NAK_PUMP; seg_modifier(&s, 5).density = 0.2f;   // Glial Na/K-ATPase α2 (K+ return)
     };
 
     Segment s0, s1, s2;
     make_seg(s0, 0, 0, 1, 5.0f, 10.0f, 0, 50, -65.0f);    // SOMA
     make_seg(s1, 1, 1, 0, 3.0f, 20.0f, 0, 60, -65.0f);    // Dendrite
     make_seg(s2, 2, 2, 0, 1.5f, 30.0f, 0, 70, -55.0f);    // Axon (depolarized → spiking)
-    s2.modifiers[4].density = 0.5f;  // more Kir4.1 on axon
-    s2.modifiers[5].density = 0.3f;  // more Na/K-ATPase on axon
+    seg_modifier(&s2, 4).density = 0.5f;  // more Kir4.1 on axon
+    seg_modifier(&s2, 5).density = 0.3f;  // more Na/K-ATPase on axon
 
     IntraConnection c0 = {}; c0.segment_a = 0; c0.segment_b = 1; c0.is_intracellular = 1;
     IntraConnection c1 = {}; c1.segment_a = 1; c1.segment_b = 2; c1.is_intracellular = 1;
@@ -176,9 +184,9 @@ TEST_CASE("GPU_ALL longevity: 75000 ticks NaN-free", "[gpu_all_longevity]") {
     // Загружаем бэкенды
     std::vector<GpuSlot> slots;
     const char* so_paths[] = {
-        "./libbiocore_gpu_backend_cuda.so",
-        "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-        "libbiocore_gpu_backend_cuda.so",
+        "./libbiocore_gpu_backend.so",
+        "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+        "libbiocore_gpu_backend.so",
         nullptr
     };
 
@@ -191,8 +199,8 @@ TEST_CASE("GPU_ALL longevity: 75000 ticks NaN-free", "[gpu_all_longevity]") {
     GpuSlot intel_slot = {};
     bool has_intel = false;
     const char* intel_paths[] = {
-        "./libbiocore_gpu_backend_intel.so",
-        "../BioNeuronCore/build/libbiocore_gpu_backend_intel.so",
+        "./libbiocore_gpu_backend.so",
+        "../BioNeuronCore/build/libbiocore_gpu_backend.so",
         nullptr
     };
     for (int i = 0; intel_paths[i]; i++) {

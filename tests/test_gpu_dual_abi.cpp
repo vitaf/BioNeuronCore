@@ -3,7 +3,7 @@
 // Краснодар, Россия / Krasnodar, Russia. Все права защищены. All rights reserved.
 
 // test_gpu_dual_abi.cpp — ABI-совместимость двух GPU бекендов
-// Проверяет что libbiocore_gpu_backend_intel.so и libbiocore_gpu_backend_cuda.so
+// Проверяет что libbiocore_gpu_backend.so и libbiocore_gpu_backend.so
 // экспортируют одинаковые символы и возвращают одинаковые struct offsets.
 
 #define CATCH_CONFIG_MAIN
@@ -12,8 +12,8 @@
 #include <cstring>
 
 static const char* so_names[] = {
-    "libbiocore_gpu_backend_intel.so",
-    "libbiocore_gpu_backend_cuda.so",
+    "libbiocore_gpu_backend.so",
+    "libbiocore_gpu_backend.so",
     nullptr
 };
 

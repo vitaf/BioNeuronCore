@@ -22,7 +22,7 @@
 #define NB_D1_BETA1   0.5f
 
 static double nb_d1_modulator_impl(Modifier* m, Segment* s, float dt) {
-    float DA = s->neurotransmitter[NT_DOPAMINE];
+    float DA = seg_neuro_nt(s, NT_DOPAMINE);
     double phi1 = m->state[0];
 
     // Hill occupancy: ϕ1_inf = DA^n / (DA^n + K^n)

@@ -11,7 +11,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double bk_channel_current(Modifier* m, Segment* s, float dt);
+extern double bk_channel_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V, float Ca_mM) {
     Segment s = {};
@@ -20,9 +20,9 @@ static Segment make_seg(float V, float Ca_mM) {
     s.intra_ions[ION_NA] = 15.0f; s.extra_ions[ION_NA] = 140.0f;
     s.intra_ions[ION_CA] = Ca_mM;                                // мМ (моль/м³)
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_BK_CHANNEL;
-    s.modifiers[0].density = 1.0f;
-    s.modifiers[0].state[1] = 250.0f;  // γ (пС)
+    seg_modifier(&s, 0).type = MOD_BK_CHANNEL;
+    seg_modifier(&s, 0).density = 1.0f;
+    seg_modifier(&s, 0).state[1] = 250.0f;  // γ (пС)
     s.modifier_count = 1;
     return s;
 }
@@ -59,23 +59,23 @@ TEST_CASE("BK: Ca²⁺-кооперативность (superlinear Po(Ca))", "[b
 TEST_CASE("BK: параметры — γ не меняется (нет скрытого гейтинга state[1])", "[bk]") {
     Segment s = make_seg(30.0f, 0.05f);
     for (int t = 0; t < 200; t++) {
-        bk_channel_current(&s.modifiers[0], &s, 0.01f);
+        bk_channel_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     }
-    REQUIRE(s.modifiers[0].state[1] == Approx(250.0f).epsilon(1e-4));  // γ
+    REQUIRE(seg_modifier(&s, 0).state[1] == Approx(250.0f).epsilon(1e-4));  // γ
 }
 
 TEST_CASE("BK: динамика — open_prob релаксирует к po_inf (τ=1 мс)", "[bk]") {
     Segment s = make_seg(30.0f, 0.05f);  // po_inf ≈ 0.988
-    s.modifiers[0].state[0] = 0.0f;      // open_prob = 0 старт
+    seg_modifier(&s, 0).state[0] = 0.0f;      // open_prob = 0 старт
     for (int t = 0; t < 200; t++) {      // 200 × 0.05 мс = 10 мс >> τ
-        bk_channel_current(&s.modifiers[0], &s, 0.05f);
+        bk_channel_current(&seg_modifier(&s, 0), &s, 0.05f, &g_soa);
     }
-    REQUIRE(s.modifiers[0].state[0] == Approx(bk_ha_po(30.0f, 0.05f)).margin(0.02f));
+    REQUIRE(seg_modifier(&s, 0).state[0] == Approx(bk_ha_po(30.0f, 0.05f)).margin(0.02f));
 }
 
 TEST_CASE("BK: знак — return = −I_K (гиперполяризация при outward K)", "[bk]") {
     // Деполяризация + Ca → BK открыт → K⁺ выходит (outward) → return < 0.
     Segment s = make_seg(30.0f, 0.05f);
-    float I = bk_channel_current(&s.modifiers[0], &s, 0.01f);
+    float I = bk_channel_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     REQUIRE(I < 0.0f);
 }

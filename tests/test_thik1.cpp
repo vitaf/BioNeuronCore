@@ -12,7 +12,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double thik1_current(Modifier* m, Segment* s, float dt);
+extern double thik1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 // Нернст-потенциал (мВ) для одного иона.
 static double nernst_mv(double c_in, double c_out, double z) {
@@ -25,8 +25,8 @@ static Segment make_seg(float V) {
     s.intra_ions[ION_K] = 140.0f;
     s.extra_ions[ION_K] = 4.0f;
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_THIK1;
-    s.modifiers[0].density = 10000.0f;  // γ=5 пС — высокий density для измеримого тока (G не найдена, плейсхолдер)
+    seg_modifier(&s, 0).type = MOD_THIK1;
+    seg_modifier(&s, 0).density = 10000.0f;  // γ=5 пС — высокий density для измеримого тока (G не найдена, плейсхолдер)
     s.modifier_count = 1;
     return s;
 }
@@ -34,7 +34,7 @@ static Segment make_seg(float V) {
 TEST_CASE("THIK-1: фоновая утечка — K выходит при V > E_K", "[thik1]") {
     double e_k = nernst_mv(140.0, 4.0, 1.0);  // ≈ −91 мВ
     Segment s = make_seg(-60.0f);             // V > E_K
-    float I = thik1_current(&s.modifiers[0], &s, 0.0f);
+    float I = thik1_current(&seg_modifier(&s, 0), &s, 0.0f, &g_soa);
     REQUIRE(std::isnan(I) == false);
     // K-селективная утечка: ток наружу (гиперполяризующий, return < 0) при V > E_K.
     REQUIRE(I < 0.0f);
@@ -44,18 +44,18 @@ TEST_CASE("THIK-1: фоновая утечка — K выходит при V > E
 TEST_CASE("THIK-1: E_rev = E_K (K-селективный)", "[thik1]") {
     double e_k = nernst_mv(140.0, 4.0, 1.0);
     Segment s = make_seg((float)e_k);
-    float I_at_ek = thik1_current(&s.modifiers[0], &s, 0.0f);
+    float I_at_ek = thik1_current(&seg_modifier(&s, 0), &s, 0.0f, &g_soa);
     REQUIRE(I_at_ek == Approx(0.0f).margin(1.0f));
 }
 
 TEST_CASE("THIK-1: галотан блок (state[5]=28 мМ = 10×IC50)", "[thik1]") {
     Segment ctrl = make_seg(-60.0f);
-    ctrl.modifiers[0].state[5] = 0.0f;         // без галотана
-    float I_ctrl = thik1_current(&ctrl.modifiers[0], &ctrl, 0.0f);
+    seg_modifier(&ctrl, 0).state[5] = 0.0f;         // без галотана
+    float I_ctrl = thik1_current(&seg_modifier(&ctrl, 0), &ctrl, 0.0f, &g_soa);
 
     Segment hal = make_seg(-60.0f);
-    hal.modifiers[0].state[5] = 28.0f;         // 10×IC50 (IC50=2.8 мМ)
-    float I_hal = thik1_current(&hal.modifiers[0], &hal, 0.0f);
+    seg_modifier(&hal, 0).state[5] = 28.0f;         // 10×IC50 (IC50=2.8 мМ)
+    float I_hal = thik1_current(&seg_modifier(&hal, 0), &hal, 0.0f, &g_soa);
 
     // Po /= (1 + hal/IC50) → при 10×IC50 ток падает в 11 раз.
     REQUIRE(I_ctrl < 0.0f);
@@ -68,7 +68,7 @@ TEST_CASE("THIK-1: консервация K (intra→extra, extra-объём 10�
     float intra_before = s.intra_ions[ION_K];
     float extra_before = s.extra_ions[ION_K];
 
-    thik1_current(&s.modifiers[0], &s, 0.1f);
+    thik1_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
 
     // K покидает клетку.
     REQUIRE(s.intra_ions[ION_K] < intra_before);

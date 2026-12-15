@@ -74,13 +74,17 @@ extern "C" int biocore_plugin_init() {
 
 extern "C" const char* biocore_plugin_desc() {
     return "{"
-        "\"id\": 122,"
         "\"name\": \"NKCC1\","
-        "\"full_name\": \"Na-K-2Cl Cotransporter 1 (SLC12A2)\","
-        "\"category\": \"Cl/K/Na homeostasis\","
-        "\"description\": \"Electroneutral Na-K-2Cl cotransporter. Imports Cl- using Na+ gradient. Antagonist of KCC2. Key to developmental Cl- switch.\","
-        "\"electrogenic\": false,"
-        "\"ions\": [\"Na+\", \"K+\", \"Cl-\"],"
-        "\"state_vars\": [\"v_max\", \"Km_Na_i\", \"Km_K_i\", \"Km_Cl_i\", \"Km_Na_o\", \"Km_K_o\"]"
-        "}";
+        "\"version\": \"1.0\","
+        "\"author\": \"MindCopy\","
+        "\"modifiers\": ["
+            "{"
+                "\"id\": 122,"
+                "\"name\": \"NKCC1\","
+                "\"category\": \"Cl/K/Na homeostasis\","
+                "\"description\": \"Electroneutral Na-K-2Cl cotransporter. Imports Cl- using Na+ gradient. Antagonist of KCC2. Key to developmental Cl- switch.\","
+                "\"release\": false"
+            "}"
+        "]"
+    "}";
 }

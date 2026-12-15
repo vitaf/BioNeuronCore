@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -29,9 +30,9 @@ struct CudaBackend {
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
     bool load() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i = 0; i < 3; i++) { handle = dlopen(paths[i], RTLD_NOW); if (handle) break; }
         if (!handle) return false;
         create = (void*(*)())dlsym(handle, "gpu_backend_create");
@@ -62,9 +63,9 @@ static std::string make_extreme_bion(const char* tag, float I_buf_init = 0.0f) {
     s.extra_ions[0]=0.140f; s.extra_ions[1]=0.005f; s.extra_ions[2]=0.0012f; s.extra_ions[3]=0.130f;
     s.I_buffer = I_buf_init;
     s.modifier_count = 3;
-    s.modifiers[0].type=0; s.modifiers[0].density=1;
-    s.modifiers[1].type=7; s.modifiers[1].density=0.2f;
-    s.modifiers[2].type=107; s.modifiers[2].density=0.03f;
+    seg_modifier(&s, 0).type=0; seg_modifier(&s, 0).density=1;
+    seg_modifier(&s, 1).type=7; seg_modifier(&s, 1).density=0.2f;
+    seg_modifier(&s, 2).type=107; seg_modifier(&s, 2).density=0.03f;
     fwrite(&s, sizeof(s), 1, f);
     fclose(f);
     return path;
@@ -143,9 +144,9 @@ TEST_CASE("Clamp: 100 segments x 1000 ticks — all V_m in [-200,+150]", "[clamp
         s.intra_ions[0]=0.015f; s.intra_ions[1]=0.140f; s.intra_ions[2]=0.0001f; s.intra_ions[3]=0.005f;
         s.extra_ions[0]=0.140f; s.extra_ions[1]=0.005f; s.extra_ions[2]=0.0012f; s.extra_ions[3]=0.130f;
         s.modifier_count = 3;
-        s.modifiers[0].type=0; s.modifiers[0].density=1;
-        s.modifiers[1].type=7; s.modifiers[1].density=0.2f;
-        s.modifiers[2].type=107; s.modifiers[2].density=0.03f;
+        seg_modifier(&s, 0).type=0; seg_modifier(&s, 0).density=1;
+        seg_modifier(&s, 1).type=7; seg_modifier(&s, 1).density=0.2f;
+        seg_modifier(&s, 2).type=107; seg_modifier(&s, 2).density=0.03f;
         fwrite(&s, sizeof(s), 1, f);
     }
 
@@ -204,9 +205,9 @@ TEST_CASE("Clamp: modifier_count beyond MAX does not corrupt memory", "[clamp]")
     s0.intra_ions[0]=0.015f; s0.intra_ions[1]=0.140f; s0.intra_ions[2]=0.0001f; s0.intra_ions[3]=0.005f;
     s0.extra_ions[0]=0.140f; s0.extra_ions[1]=0.005f; s0.extra_ions[2]=0.0012f; s0.extra_ions[3]=0.130f;
     s0.modifier_count = 3;
-    s0.modifiers[0].type=0; s0.modifiers[0].density=1;
-    s0.modifiers[1].type=7; s0.modifiers[1].density=0.2f;
-    s0.modifiers[2].type=107; s0.modifiers[2].density=0.03f;
+    seg_modifier(&s0, 0).type=0; seg_modifier(&s0, 0).density=1;
+    seg_modifier(&s0, 1).type=7; seg_modifier(&s0, 1).density=0.2f;
+    seg_modifier(&s0, 2).type=107; seg_modifier(&s0, 2).density=0.03f;
     fwrite(&s0, sizeof(s0), 1, f);
 
     Segment s1 = s0; s1.id = 1; s1.neuron_id = 1; s1.segment_type = 0;

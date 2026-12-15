@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cmath>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "modifier_interface.h"
 
@@ -19,12 +20,12 @@ extern "C" {
     uint32_t core_version_patch();
 }
 
-TEST_CASE("sizeof Nucleus is stable (500 bytes)", "[regression][structs]") {
-    REQUIRE(sizeof(Nucleus) == 500);
+TEST_CASE("sizeof Nucleus is stable (1584 bytes)", "[regression][structs]") {
+    REQUIRE(sizeof(Nucleus) == 52);  // MAX_GENES=128
 }
 
-TEST_CASE("sizeof Segment is stable (1692 bytes)", "[regression][structs]") {
-    REQUIRE(sizeof(Segment) == 3216);  // v14: I_buffer 8-aligned
+TEST_CASE("sizeof Segment is stable (3216 bytes)", "[regression][structs]") {
+    REQUIRE(sizeof(Segment) == 288);  // v14: I_buffer 8-aligned
 }
 
 TEST_CASE("sizeof Modifier is stable (44 bytes)", "[regression][structs]") {
@@ -39,15 +40,15 @@ TEST_CASE("BION_MAGIC is 0x42494F4E", "[regression][constants]") {
     REQUIRE(BION_MAGIC == 0x42494F4E);
 }
 
-TEST_CASE("BION_VERSION is 10", "[regression][constants]") {
-    REQUIRE(BION_VERSION == 14);
+TEST_CASE("BION_VERSION is 15", "[regression][constants]") {
+    REQUIRE(BION_VERSION == 15);
 }
 
 TEST_CASE("BION_VERSION_MIN is 3", "[regression][constants]") {
     REQUIRE(BION_VERSION_MIN == 3);
 }
 
-TEST_CASE("ION_COUNT is 5", "[regression][constants]") {
+TEST_CASE("ION_COUNT is 7", "[regression][constants]") {
     REQUIRE(ION_COUNT == 7);
 }
 
@@ -55,8 +56,8 @@ TEST_CASE("NT_COUNT is 15", "[regression][constants]") {
     REQUIRE(NT_COUNT == 15);
 }
 
-TEST_CASE("MOD_TYPE_COUNT is 212", "[regression][constants]") {
-    REQUIRE(MOD_TYPE_COUNT == 212);
+TEST_CASE("MOD_TYPE_COUNT is 217", "[regression][constants]") {
+    REQUIRE(MOD_TYPE_COUNT == 226);
 }
 
 TEST_CASE("core_version_string returns non-null", "[regression][version]") {

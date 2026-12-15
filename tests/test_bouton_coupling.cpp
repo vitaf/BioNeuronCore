@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -75,9 +76,9 @@ TEST_CASE("Bouton: R=2.0 no oscillations >±20mV/tick on soma", "[bouton]") {
     soma.intra_ions[0]=0.015f; soma.intra_ions[1]=0.140f; soma.intra_ions[2]=0.00005f; soma.intra_ions[3]=0.005f;
     soma.extra_ions[0]=0.140f; soma.extra_ions[1]=0.005f; soma.extra_ions[2]=0.0012f; soma.extra_ions[3]=0.130f;
     soma.modifier_count = 3;
-    soma.modifiers[0].type=0; soma.modifiers[0].density=1;
-    soma.modifiers[1].type=7; soma.modifiers[1].density=0.2f;
-    soma.modifiers[2].type=107; soma.modifiers[2].density=0.03f;
+    seg_modifier(&soma, 0).type=0; seg_modifier(&soma, 0).density=1;
+    seg_modifier(&soma, 1).type=7; seg_modifier(&soma, 1).density=0.2f;
+    seg_modifier(&soma, 2).type=107; seg_modifier(&soma, 2).density=0.03f;
     fwrite(&soma, sizeof(soma), 1, f);
 
     // Бутон (PRESYNAPSE)
@@ -141,9 +142,9 @@ TEST_CASE("Bouton: R=0.1 produces large oscillations (historical bug)", "[bouton
     soma.intra_ions[0]=0.015f; soma.intra_ions[1]=0.140f; soma.intra_ions[2]=0.00005f; soma.intra_ions[3]=0.005f;
     soma.extra_ions[0]=0.140f; soma.extra_ions[1]=0.005f; soma.extra_ions[2]=0.0012f; soma.extra_ions[3]=0.130f;
     soma.modifier_count = 3;
-    soma.modifiers[0].type=0; soma.modifiers[0].density=1;
-    soma.modifiers[1].type=7; soma.modifiers[1].density=0.2f;
-    soma.modifiers[2].type=107; soma.modifiers[2].density=0.03f;
+    seg_modifier(&soma, 0).type=0; seg_modifier(&soma, 0).density=1;
+    seg_modifier(&soma, 1).type=7; seg_modifier(&soma, 1).density=0.2f;
+    seg_modifier(&soma, 2).type=107; seg_modifier(&soma, 2).density=0.03f;
     fwrite(&soma, sizeof(soma), 1, f);
 
     Segment bouton = soma; bouton.id = 1; bouton.segment_type = 3;

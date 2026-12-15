@@ -1,0 +1,5 @@
+if(EXISTS "/home/vitaf/workarea/develop/MindCopy/BioNeuronCore/tests/bion_tests[1]_tests.cmake")
+  include("/home/vitaf/workarea/develop/MindCopy/BioNeuronCore/tests/bion_tests[1]_tests.cmake")
+else()
+  add_test(bion_tests_NOT_BUILT bion_tests_NOT_BUILT)
+endif()

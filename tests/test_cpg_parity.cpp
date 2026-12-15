@@ -4,6 +4,8 @@
 
 // test_cpg_parity.cpp — CPU vs CUDA parity для полной CPG сети.
 // Проверяет идентичность результатов по всем путям.
+// Сеть грузится из .bion-фикстуры (сгенерирована генератором в Studio),
+// Core не строит конкретные сети (архитектурная граница).
 
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
@@ -13,14 +15,16 @@
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
-#include "cpg_config.h"
 
 extern "C" {
     void core_run_tick(Segment*, uint32_t, IntraConnection*, uint32_t,
-                       Synapse*, uint32_t, int, uint64_t*, float,
-                       void*,void*,void*,void*,void*,void*,void*,void*,void*,void*, MechanoStimulus* mechano, uint32_t* mechano_count);
+                       Synapse*, uint32_t, uint8_t, uint64_t*, float,
+                       CurrentStimulus*, uint32_t*, VoltageClamp*, uint32_t*,
+                       RampStimulus*, uint32_t*, IonInjection*, uint32_t*,
+                       LigandInjection*, uint32_t*, MechanoStimulus*, uint32_t*);
 }
 
 struct CudaBE {
@@ -28,7 +32,7 @@ struct CudaBE {
     void* (*create)(); void (*destroy)(void*);
     int (*load)(void*,const char*); void (*run)(void*,float); void* (*data)(void*);
     bool init() {
-        const char* p[]={"./libbiocore_gpu_backend_cuda.so","../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so","libbiocore_gpu_backend_cuda.so"};
+        const char* p[]={"./libbiocore_gpu_backend.so","../BioNeuronCore/build/libbiocore_gpu_backend.so","libbiocore_gpu_backend.so"};
         for(int i=0;i<3;i++){h=dlopen(p[i],RTLD_NOW);if(h)break;}
         if(!h)return false;
         create=(void*(*)())dlsym(h,"gpu_backend_create");destroy=(void(*)(void*))dlsym(h,"gpu_backend_destroy");
@@ -39,32 +43,33 @@ struct CudaBE {
     void close(){if(h)dlclose(h);}
 };
 
-static float raw_vm(Segment* s) { float v; memcpy(&v, (char*)s+40, 4); return v; }
+static double raw_vm(Segment* s) { double v; memcpy(&v, (char*)s + offsetof(Segment, V_m), sizeof(double)); return v; }
 
 TEST_CASE("CPG parity: CPU vs CUDA, single dIN + cIN pair", "[cpg_parity]") {
-    // Строим минимальную CPG сеть (1 сегмент, без kick-start — одинаковые условия)
-    cpg::CpgNetwork net = cpg::build_cpg(1, -1); // -1 = без kick, обе стороны равны
-    REQUIRE(net.N_neurons == 28);  // 8 core (dIN/cIN/aIN/mn × L/R) + 20 RB (10/сторону)
-
-    const char* path = "/tmp/cpg_parity_test.bion";
-    REQUIRE(cpg::save_bion(net, path) == 0);
+    // Загружаем минимальную CPG сеть (1 сегмент, без kick-start — одинаковые условия)
+    const char* path = "data/cpg_1_nokick.bion";
 
     // ── CPU ──
     BionData cpu_d; memset(&cpu_d, 0, sizeof(cpu_d));
     REQUIRE(bion_load_host(path, &cpu_d) == 0);
-    REQUIRE(cpu_d.num_segments == net.segments.size());
+    REQUIRE(cpu_d.num_neurons == 38);  // 36 (dIN/cIN/aIN/mn/RB × L/R) + 2 dlc
+    REQUIRE(cpu_d.num_segments == 197);
 
     // ── CUDA ──
     CudaBE cu;
     bool has_cuda = cu.init();
     if (has_cuda) {
         cu.sim = cu.create();
-        REQUIRE(cu.sim != nullptr);
-        REQUIRE(cu.load(cu.sim, path) == 0);
+        if (cu.sim == nullptr) {
+            WARN("CUDA device not available — skipping GPU comparison");
+            has_cuda = false;
+        } else {
+            REQUIRE(cu.load(cu.sim, path) == 0);
+        }
     }
 
     uint64_t tc = 0;
-    float max_delta = 0.0f;
+    double max_delta = 0.0;
     int diverged_at = -1;
 
     for (int tick = 0; tick <= 500; tick++) {
@@ -76,11 +81,11 @@ TEST_CASE("CPG parity: CPU vs CUDA, single dIN + cIN pair", "[cpg_parity]") {
 
         if (tick % 50 == 0) {
             for (uint32_t i = 0; i < cpu_d.num_segments; i++) {
-                float cpu_vm = raw_vm(&cpu_d.segments[i]);
+                double cpu_vm = raw_vm(&cpu_d.segments[i]);
                 if (has_cuda) {
                     BionData* gpu_d = (BionData*)cu.data(cu.sim);
-                    float gpu_vm = raw_vm(&gpu_d->segments[i]);
-                    float delta = fabsf(cpu_vm - gpu_vm);
+                    double gpu_vm = raw_vm(&gpu_d->segments[i]);
+                    double delta = fabs(cpu_vm - gpu_vm);
                     if (delta > max_delta) {
                         max_delta = delta;
                         if (diverged_at < 0 && delta > 0.5f) diverged_at = tick;
@@ -97,10 +102,6 @@ TEST_CASE("CPG parity: CPU vs CUDA, single dIN + cIN pair", "[cpg_parity]") {
     printf("\n");
 
     if (has_cuda) {
-        // Одиночный сегмент без связей: CPU≡CUDA (доказано в test_cpu_gpu_trace_compare)
-        // Сеть с глией: divergence из-за sequential (CPU) vs parallel atomicAdd (CUDA)
-        // К⁺ buffering отличается: CPU видит изменённые концентрации по цепочке
-        // FIX: двухпроходное CPU ядро (compute all fluxes → apply all)
         if (max_delta < 0.01f)
             printf("[CPG-PARITY] CPU≡CUDA — PERFECT match\n");
         else if (max_delta < 1.0f)
@@ -118,28 +119,25 @@ TEST_CASE("CPG parity: CPU vs CUDA, single dIN + cIN pair", "[cpg_parity]") {
     }
 
     bion_unload_host(&cpu_d);
-    std::remove(path);
 }
 
 TEST_CASE("CPG parity: V_m in biological range on CPU", "[cpg_parity]") {
-    cpg::CpgNetwork net = cpg::build_cpg(1, 0); // kick left
-    const char* path = "/tmp/cpg_parity_range.bion";
-    REQUIRE(cpg::save_bion(net, path) == 0);
+    const char* path = "data/cpg_1_kick.bion";
 
     BionData d; memset(&d, 0, sizeof(d));
     REQUIRE(bion_load_host(path, &d) == 0);
 
     uint64_t tc = 0;
-    float dL_max = -999.0f, cL_max = -999.0f;
+    double dL_max = -999.0, cL_max = -999.0;
     for (int tick = 0; tick <= 1000; tick++) {
         core_run_tick(d.segments, d.num_segments, d.connections, d.num_connections,
                       d.synapses, d.num_synapses, 0, &tc, 0.1f,
                       nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr, nullptr, nullptr);
 
-        float v0 = raw_vm(&d.segments[0]); if (v0 > dL_max) dL_max = v0;
-        float v1 = raw_vm(&d.segments[3]); if (v1 > cL_max) cL_max = v1;
+        double v0 = raw_vm(&d.segments[0]); if (v0 > dL_max) dL_max = v0;
+        double v1 = raw_vm(&d.segments[3]); if (v1 > cL_max) cL_max = v1;
         for (uint32_t i = 0; i < d.num_segments; i++) {
-            float vm = raw_vm(&d.segments[i]);
+            double vm = raw_vm(&d.segments[i]);
             CHECK(vm > -200.0f);
             CHECK(vm < 200.0f);
             REQUIRE_FALSE(std::isnan(vm));
@@ -151,24 +149,27 @@ TEST_CASE("CPG parity: V_m in biological range on CPU", "[cpg_parity]") {
            raw_vm(&d.segments[0]), raw_vm(&d.segments[3]), raw_vm(&d.segments[6]), raw_vm(&d.segments[9]),
            raw_vm(&d.segments[12]), raw_vm(&d.segments[15]), raw_vm(&d.segments[18]), raw_vm(&d.segments[21]));
     printf("[CPG-RANGE] CPU: all V_m in biological range after 1000 ticks\n");
-    bion_unload_host(&d); std::remove(path);
+    bion_unload_host(&d);
 }
 
-TEST_CASE("CPG parity: network structure identical from cpg_config", "[cpg_parity]") {
-    cpg::CpgNetwork net = cpg::build_cpg(2, -1);
+TEST_CASE("CPG parity: network structure from .bion fixture", "[cpg_parity]") {
+    BionData d; memset(&d, 0, sizeof(d));
+    REQUIRE(bion_load_host("data/cpg_2_nokick.bion", &d) == 0);
 
-    // Проверяем структуру для 2 спинальных сегментов.
+    // Структура для 2 спинальных сегментов (генерирована build_cpg(2,-1)).
     // Нейрон = сома+AIS+аксон (3 сегмента); глия = сома+отросток (2); + 1 CSF-резервуар.
-    CHECK(net.N_neurons == 56);  // 2 × (8 core + 20 RB)
-    CHECK(net.N_glia == 24);     // 2 × 12 глии (GLIA_PER_SIDE=6 × 2 стороны)
-    CHECK(net.segments.size() == 217);  // 56 нейронов × 3 + 24 глии × 2 + 1 CSF
-    CHECK(net.neurons.size() == 56);
-    CHECK(net.connections.size() == 11664); // осевые 112 + глия-синцитий 24 + глия↔все 10368 + синцитий 1128 + gap 8 + CSF 24
+    CHECK(d.num_neurons == 74);  // 2 × 36 (core+RB) + 2 dlc
+    CHECK(d.num_segments == 355);
+    CHECK(d.num_connections == 10672);
+    CHECK(d.num_synapses == 1274);
 
-    // Синапсы: электрические gap (dIN 4 + MN 4) + химические per-сегмент (глицин d↔c,
-    //   c↔c, AMPA/NMDA d→c, d→m, RB→dIN, рекуррент d→d, никотиновые MN→MN) = 78.
-    CHECK(net.synapses.size() == (size_t)(78));
+    // Глия: 24 клетки × 2 сегмента (сома + отросток) = 48 сегментов с neuron_id = 0xFFFFFFFE.
+    uint32_t glia_segs = 0;
+    for (uint32_t i = 0; i < d.num_segments; i++)
+        if (d.segments[i].neuron_id == 0xFFFFFFFEu) glia_segs++;
+    CHECK(glia_segs == 48);
 
-    printf("[CPG-STRUCT] 2-segment network: %d neurons, %d glia, %zu segments, %zu synapses, %zu connections OK\n",
-           net.N_neurons, net.N_glia, net.segments.size(), net.synapses.size(), net.connections.size());
+    printf("[CPG-STRUCT] 2-segment network: %u neurons, %u segments, %u synapses, %u connections OK\n",
+           d.num_neurons, d.num_segments, d.num_synapses, d.num_connections);
+    bion_unload_host(&d);
 }

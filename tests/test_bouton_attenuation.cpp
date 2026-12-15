@@ -12,6 +12,7 @@
 #include <cstring>
 #include "types.h"
 #include "modifier_helpers.h"
+#include "modifier_helpers.h"
 
 static void init_pre_ions(Segment& s) {
     s.intra_ions[ION_NA] = 10.0f; s.intra_ions[ION_K] = 140.0f; s.intra_ions[ION_CA] = 0.0001f;
@@ -25,11 +26,11 @@ TEST_CASE("Bouton attenuation: Kv1 reduces Ca entry", "[bouton-attenuation]") {
     pre.V_m = -20.0f;  // окно Cav2.1 (активация > инактивации)
     init_pre_ions(pre);
     pre.modifier_count = 1;
-    pre.modifiers[0].type = MOD_CAV21;
-    pre.modifiers[0].density = 100.0f;
+    seg_modifier(&pre, 0).type = MOD_CAV21;
+    seg_modifier(&pre, 0).density = 100.0f;
     // steady-state гейтинг Cav2.1 по pre->V_m (иначе за 1 шаг dt=0.1 m/h не активируются)
-    pre.modifiers[0].state[0] = cav21_m_inf(pre.V_m);
-    pre.modifiers[0].state[1] = cav21_h_inf(pre.V_m, 0.1f);  // Ca=0.1 µM (baseline)
+    seg_modifier(&pre, 0).state[0] = cav21_m_inf(pre.V_m);
+    seg_modifier(&pre, 0).state[1] = cav21_h_inf(pre.V_m, 0.1f);  // Ca=0.1 µM (baseline)
 
     Synapse syn_noKv = {}, syn_Kv = {};
     syn_noKv.pre_area = 1.0f;

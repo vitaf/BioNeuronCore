@@ -144,6 +144,9 @@ private:
     uint32_t&         num_segments()    { return current_ctx_->num_segments; }
     uint32_t&         num_synapses()    { return current_ctx_->num_synapses; }
     uint32_t&         num_connections() { return current_ctx_->num_connections; }
+    uint32_t&         seg_capacity()    { return current_ctx_->seg_capacity; }
+    uint32_t&         syn_capacity()    { return current_ctx_->syn_capacity; }
+    uint32_t&         conn_capacity()   { return current_ctx_->conn_capacity; }
     uint32_t&         num_neurons()     { return current_ctx_->num_neurons; }
     uint32_t&         num_nuclei()      { return current_ctx_->num_nuclei; }
 

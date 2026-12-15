@@ -22,7 +22,10 @@ CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 _deps/
-.claude/
 Testing/
 _sample_network.bion
 network.bion
+
+# Binaries (build artifacts)
+src/test_gpu_all_longevity
+tests/sim_ipc_bridge

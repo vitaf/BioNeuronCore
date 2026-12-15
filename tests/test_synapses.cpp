@@ -5,6 +5,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "modifier_helpers.h"
 #include "run_tick_common.h"   // gap_junction_g_eff (Cx36/Cx43 γ)
@@ -22,9 +23,9 @@ TEST_CASE("AMPA: EPSP generation", "[biological]") {
     post.intra_ions[ION_CL] = 10.0f;   post.extra_ions[ION_CL] = 120.0f;
     post.length = 100.0f;
     post.radius = 10.0f;
-    post.neurotransmitter[NT_GLUTAMATE] = 1.0f; // глутамат в щели
+    seg_neuro_nt(&post, NT_GLUTAMATE) = 1.0f; // глутамат в щели
 
-    post.modifiers[0] = {MOD_NT_RECEPTOR_AMPA, {0,0,0}, 0.01f, {0.0f}, 1, 0, {0,0}}; // density×0.01 для 1e-9 scaling
+    seg_modifier(&post, 0) = {MOD_NT_RECEPTOR_AMPA, {0,0,0}, 0.01f, {0.0f}, 1, 0, {0,0}}; // density×0.01 для 1e-9 scaling
     post.modifier_count = 1;
 
     float area = 2.0f * PI * post.radius * post.length;
@@ -32,7 +33,7 @@ TEST_CASE("AMPA: EPSP generation", "[biological]") {
     bool had_epsp = false;
 
     for (int t = 0; t < 1000; t++) {
-        float I = biological_library[MOD_NT_RECEPTOR_AMPA](&post.modifiers[0], &post, 0.1f);
+        float I = biological_library[MOD_NT_RECEPTOR_AMPA](&seg_modifier(&post, 0), &post, 0.1f, &g_soa);
         post.V_m += I / (C_SPECIFIC_PF_PER_UM2 * area) * 0.1f;
         if (post.V_m < -200.0f) post.V_m = -200.0f;
         if (post.V_m > 200.0f)  post.V_m = 200.0f;
@@ -54,9 +55,9 @@ TEST_CASE("GABAA: IPSP generation", "[biological]") {
     post.intra_ions[ION_CL] = 10.0f;   post.extra_ions[ION_CL] = 120.0f;
     post.length = 100.0f;
     post.radius = 10.0f;
-    post.neurotransmitter[NT_GABA] = 1.0f; // ГАМК в щели
+    seg_neuro_nt(&post, NT_GABA) = 1.0f; // ГАМК в щели
 
-    post.modifiers[0] = {MOD_NT_RECEPTOR_GABAA, {0,0,0}, 50.0f, {0.0f}, 1, 0, {0,0}}; // density 50 (γ=28 пС после рецепторного аудита #83)
+    seg_modifier(&post, 0) = {MOD_NT_RECEPTOR_GABAA, {0,0,0}, 50.0f, {0.0f}, 1, 0, {0,0}}; // density 50 (γ=28 пС после рецепторного аудита #83)
     post.modifier_count = 1;
 
     float area = 2.0f * PI * post.radius * post.length;
@@ -64,7 +65,7 @@ TEST_CASE("GABAA: IPSP generation", "[biological]") {
     bool had_ipsp = false;
 
     for (int t = 0; t < 1000; t++) {
-        float I = biological_library[MOD_NT_RECEPTOR_GABAA](&post.modifiers[0], &post, 0.1f);
+        float I = biological_library[MOD_NT_RECEPTOR_GABAA](&seg_modifier(&post, 0), &post, 0.1f, &g_soa);
         post.V_m += I / (C_SPECIFIC_PF_PER_UM2 * area) * 0.1f;
         if (post.V_m < -200.0f) post.V_m = -200.0f;
         if (post.V_m > 200.0f)  post.V_m = 200.0f;
@@ -85,16 +86,16 @@ TEST_CASE("NMDA: Mg2+ block at resting Vm", "[biological]") {
     post_rest.intra_ions[ION_K]  = 140.0f; post_rest.extra_ions[ION_K]  = 4.0f;
     post_rest.intra_ions[ION_CL] = 10.0f;  post_rest.extra_ions[ION_CL] = 120.0f;
     post_rest.length = 100.0f;  post_rest.radius = 10.0f;
-    post_rest.neurotransmitter[NT_GLUTAMATE] = 1.0f;
-    post_rest.modifiers[0] = {MOD_NT_RECEPTOR_NMDA, {0,0,0}, 0.01f, {0.0f}, 1, 0, {0,0}}; // density×0.01 для 1e-9
+    seg_neuro_nt(&post_rest, NT_GLUTAMATE) = 1.0f;
+    seg_modifier(&post_rest, 0) = {MOD_NT_RECEPTOR_NMDA, {0,0,0}, 0.01f, {0.0f}, 1, 0, {0,0}}; // density×0.01 для 1e-9
     post_rest.modifier_count = 1;
 
     Segment post_dep = post_rest;
     post_dep.V_m = -30.0f; // деполяризованный
 
     // Один шаг — ток при resting потенциале
-    float I_rest = biological_library[MOD_NT_RECEPTOR_NMDA](&post_rest.modifiers[0], &post_rest, 0.1f);
-    float I_dep  = biological_library[MOD_NT_RECEPTOR_NMDA](&post_dep.modifiers[0],  &post_dep,  0.1f);
+    float I_rest = biological_library[MOD_NT_RECEPTOR_NMDA](&seg_modifier(&post_rest, 0), &post_rest, 0.1f, &g_soa);
+    float I_dep  = biological_library[MOD_NT_RECEPTOR_NMDA](&seg_modifier(&post_dep, 0),  &post_dep,  0.1f, &g_soa);
 
     // При деполяризации Mg²⁺ блок снимается — ток должен быть больше (по модулю)
     float abs_I_rest = (I_rest < 0) ? -I_rest : I_rest;
@@ -127,20 +128,20 @@ TEST_CASE("D1: Gs→cAMP активируется дофамином (каска
     // D1 — сигнальный рецептор (Gs): активирует Gαs, который через общий пул
     // MOD_CAMP_PKA стимулирует AC → cAMP. Прямой ток НЕ генерирует (return 0).
     Segment seg = {};
-    seg.neurotransmitter[NT_DOPAMINE] = 1.0f;
+    seg_neuro_nt(&seg, NT_DOPAMINE) = 1.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_NT_RECEPTOR_D1, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_CAMP_PKA, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_NT_RECEPTOR_D1, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_CAMP_PKA, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
     seg.modifier_count = 2;
 
-    float camp0 = seg.modifiers[1].state[0];
+    float camp0 = seg_modifier(&seg, 1).state[0];
     for (int t = 0; t < 1000; t++) {
-        biological_library[MOD_NT_RECEPTOR_D1](&seg.modifiers[0], &seg, 1.0f);  // Gαs
-        camp_pka_step(&seg.modifiers[1], &seg, 1.0f);                            // Gs→AC→cAMP
+        biological_library[MOD_NT_RECEPTOR_D1](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);  // Gαs
+        camp_pka_step(&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);                            // Gs→AC→cAMP
     }
 
     // D1 (Gs) повышает cAMP.
-    REQUIRE(seg.modifiers[1].state[0] > camp0);
+    REQUIRE(seg_modifier(&seg, 1).state[0] > camp0);
 }
 
 TEST_CASE("mGluR1: Gq→IP3 активируется глутаматом (каскад)", "[biological]") {
@@ -149,19 +150,19 @@ TEST_CASE("mGluR1: Gq→IP3 активируется глутаматом (ка�
     // mGluR1 — сигнальный рецептор (Gq): активирует Gαq, который через общий пул
     // MOD_PLC_IP3_DAG стимулирует PLC → IP3+DAG. Прямой Ca²⁺-ток НЕ генерирует.
     Segment seg = {};
-    seg.neurotransmitter[NT_GLUTAMATE] = 1.0f;
-    seg.modifiers[0] = {MOD_NT_RECEPTOR_MGLUR1, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_PLC_IP3_DAG, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
+    seg_neuro_nt(&seg, NT_GLUTAMATE) = 1.0f;
+    seg_modifier(&seg, 0) = {MOD_NT_RECEPTOR_MGLUR1, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_PLC_IP3_DAG, {0,0,0}, 1.0f, {0.0f, 0.0f}, 2, 0, {0,0}};
     seg.modifier_count = 2;
 
-    float ip3_0 = seg.modifiers[1].state[0];
+    float ip3_0 = seg_modifier(&seg, 1).state[0];
     for (int t = 0; t < 1000; t++) {
-        biological_library[MOD_NT_RECEPTOR_MGLUR1](&seg.modifiers[0], &seg, 1.0f);  // Gαq
-        plc_ip3_dag_step(&seg.modifiers[1], &seg, 1.0f);                            // Gq→PLC→IP3
+        biological_library[MOD_NT_RECEPTOR_MGLUR1](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);  // Gαq
+        plc_ip3_dag_step(&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);                            // Gq→PLC→IP3
     }
 
     // mGluR1 (Gq) повышает IP3.
-    REQUIRE(seg.modifiers[1].state[0] > ip3_0);
+    REQUIRE(seg_modifier(&seg, 1).state[0] > ip3_0);
 }
 
 // ==================== ТЕСТЫ НАСОСА ====================
@@ -178,9 +179,9 @@ TEST_CASE("Pump: Maintains gradients over 10000 ticks", "[biological]") {
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
 
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_KV21, {0,0,0}, 3.84f, {0.05f, 1.0f}, 2, 0, {0,0}};
-    seg.modifiers[2] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_KV21, {0,0,0}, 3.84f, {0.05f, 1.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 2) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 3;
 
     float area = 2.0f * PI * seg.radius * seg.length;
@@ -188,9 +189,9 @@ TEST_CASE("Pump: Maintains gradients over 10000 ticks", "[biological]") {
     float k_initial  = seg.intra_ions[ION_K];
 
     for (int t = 0; t < 2000; t++) {
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f)
-                    + biological_library[MOD_KV21](&seg.modifiers[1], &seg, 1.0f);
-        float I_pump = biological_library[MOD_PUMP_NAK](&seg.modifiers[2], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa)
+                    + biological_library[MOD_KV21](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
+        float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&seg, 2), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_pump) / (C_SPECIFIC_PF_PER_UM2 * area) * 1.0f;
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;
@@ -217,8 +218,8 @@ TEST_CASE("Pump knockout: Depolarization block within 1000 ticks", "[biological]
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
 
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_KV21, {0,0,0}, 3.84f, {0.05f, 1.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_KV21, {0,0,0}, 3.84f, {0.05f, 1.0f}, 2, 0, {0,0}};
     seg.modifier_count = 2; // БЕЗ насоса — knockout
 
     float area = 2.0f * PI * seg.radius * seg.length;
@@ -228,8 +229,8 @@ TEST_CASE("Pump knockout: Depolarization block within 1000 ticks", "[biological]
 
     for (int t = 0; t < 1000; t++) {
         float I_stim = (t >= 5 && t <= 10) ? 200000.0f : 0.0f;  // деполяризующий стимул (как test_hh)
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f)
-                    + biological_library[MOD_KV21](&seg.modifiers[1], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa)
+                    + biological_library[MOD_KV21](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_stim) / C_m * 1.0f; // I(pA)/C(pF)*dt(ms) = dV(mV)
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;
@@ -388,19 +389,19 @@ TEST_CASE("Gap Junction: Cx43 glial connexin — γ=100 пС (молекуляр
     pre.id = 1; post.id = 2;
     pre.V_m = -70.0f; post.V_m = -60.0f;
     pre.modifier_count = 1; post.modifier_count = 1;
-    pre.modifiers[0].type = MOD_CONNEXIN_CX43;
-    pre.modifiers[0].density = 30.0f;
-    pre.modifiers[0].state[0] = 1.0f;   // connexon_count
-    pre.modifiers[0].state[4] = 1.0f;   // P_open
-    post.modifiers[0] = pre.modifiers[0];
+    seg_modifier(&pre, 0).type = MOD_CONNEXIN_CX43;
+    seg_modifier(&pre, 0).density = 30.0f;
+    seg_modifier(&pre, 0).state[0] = 1.0f;   // connexon_count
+    seg_modifier(&pre, 0).state[4] = 1.0f;   // P_open
+    seg_modifier(&post, 0) = seg_modifier(&pre, 0);
 
     // g_gap = density(30) × connexon_count(1) × P_open(1) × γ(100 пС) × 1e-3 = 3.0 нС
     float g43 = gap_junction_g_eff(&pre, &post, 0.0f, 0.0f);
     REQUIRE(g43 == Approx(3.0f).margin(0.01f));
 
     // Тот же density, но Cx36 (γ=14 пС) → 0.42 нС: глиальный Cx43 в ~7× проводимее.
-    pre.modifiers[0].type = MOD_CONNEXIN_CX36;
-    post.modifiers[0].type = MOD_CONNEXIN_CX36;
+    seg_modifier(&pre, 0).type = MOD_CONNEXIN_CX36;
+    seg_modifier(&post, 0).type = MOD_CONNEXIN_CX36;
     float g36 = gap_junction_g_eff(&pre, &post, 0.0f, 0.0f);
     REQUIRE(g36 == Approx(30.0f * 14.0f * 1e-3f).margin(0.001f));
     REQUIRE(g43 > g36 * 6.9f);
@@ -412,10 +413,10 @@ TEST_CASE("Gap Junction: Cx43 Vj-gate (инактивация) закрывае�
     Segment pre = {}, post = {};
     pre.id = 1; post.id = 2;
     pre.modifier_count = 1; post.modifier_count = 1;
-    pre.modifiers[0].type = MOD_CONNEXIN_CX43;
-    pre.modifiers[0].density = 30.0f;
-    pre.modifiers[0].state[0] = 1.0f; pre.modifiers[0].state[4] = 1.0f;
-    post.modifiers[0] = pre.modifiers[0];
+    seg_modifier(&pre, 0).type = MOD_CONNEXIN_CX43;
+    seg_modifier(&pre, 0).density = 30.0f;
+    seg_modifier(&pre, 0).state[0] = 1.0f; seg_modifier(&pre, 0).state[4] = 1.0f;
+    seg_modifier(&post, 0) = seg_modifier(&pre, 0);
 
     // Vj = 0 → гейт открыт: g = 3.0 нС
     float g_open = gap_junction_g_eff(&pre, &post, 0.0f, 0.0f);
@@ -427,8 +428,8 @@ TEST_CASE("Gap Junction: Cx43 Vj-gate (инактивация) закрывае�
     REQUIRE(g_closed < g_open * 0.02f);
 
     // Cx36 НЕ имеет Vj-гейта: при том же Vj=80 проводимость не редуцируется
-    pre.modifiers[0].type = MOD_CONNEXIN_CX36;
-    post.modifiers[0].type = MOD_CONNEXIN_CX36;
+    seg_modifier(&pre, 0).type = MOD_CONNEXIN_CX36;
+    seg_modifier(&post, 0).type = MOD_CONNEXIN_CX36;
     float g36_vj = gap_junction_g_eff(&pre, &post, 0.0f, 80.0f);
     REQUIRE(g36_vj == Approx(30.0f * 14.0f * 1e-3f).margin(0.001f));
 }
@@ -437,14 +438,14 @@ TEST_CASE("Gap Junction: Cx43 pH-gating closes at acidosis", "[gap_junction][cx4
     init_biological_library();
 
     Segment s = {}; s.id = 1; s.modifier_count = 1;
-    s.modifiers[0].type = MOD_CONNEXIN_CX43;
-    s.modifiers[0].density = 30.0f;
-    s.modifiers[0].state[0] = 1.0f;   // connexon_count
-    s.modifiers[0].state[5] = 6.5f;   // pH 6.5 (ацидоз)
+    seg_modifier(&s, 0).type = MOD_CONNEXIN_CX43;
+    seg_modifier(&s, 0).density = 30.0f;
+    seg_modifier(&s, 0).state[0] = 1.0f;   // connexon_count
+    seg_modifier(&s, 0).state[5] = 6.5f;   // pH 6.5 (ацидоз)
 
-    biological_library[MOD_CONNEXIN_CX43](&s.modifiers[0], &s, 1.0f);
+    biological_library[MOD_CONNEXIN_CX43](&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     // pH_factor = (6.5-6.0)/0.8 = 0.625 → P_open (state[4]) ≈ 0.625
-    REQUIRE(s.modifiers[0].state[4] == Approx(0.625f).margin(0.01f));
+    REQUIRE(seg_modifier(&s, 0).state[4] == Approx(0.625f).margin(0.01f));
 }
 
 TEST_CASE("Gi/o: Hyperpolarization via GIRK", "[biological]") {
@@ -457,14 +458,14 @@ TEST_CASE("Gi/o: Hyperpolarization via GIRK", "[biological]") {
     seg_gio.intra_ions[ION_K]  = 130.0f; seg_gio.extra_ions[ION_K]  = 4.0f;
     seg_gio.intra_ions[ION_CL] = 10.0f;  seg_gio.extra_ions[ION_CL] = 120.0f;
     seg_gio.length = 100.0f; seg_gio.radius = 10.0f;
-    seg_gio.neurotransmitter[NT_SEROTONIN] = 5.0f;  // серотонин
-    seg_gio.modifiers[0] = {MOD_NT_RECEPTOR_5HT1A, {0,0,0}, 0.01f, {0.0f, 0.5f}, 2, 0, {0,0}};
+    seg_neuro_nt(&seg_gio, NT_SEROTONIN) = 5.0f;  // серотонин
+    seg_modifier(&seg_gio, 0) = {MOD_NT_RECEPTOR_5HT1A, {0,0,0}, 0.01f, {0.0f, 0.5f}, 2, 0, {0,0}};
     seg_gio.modifier_count = 1;
 
     float area = 2.0f * PI * seg_gio.radius * seg_gio.length;
 
     for (int t = 0; t < 100; t++) {
-        float I_gio = biological_library[MOD_NT_RECEPTOR_5HT1A](&seg_gio.modifiers[0], &seg_gio, 1.0f);
+        float I_gio = biological_library[MOD_NT_RECEPTOR_5HT1A](&seg_modifier(&seg_gio, 0), &seg_gio, 1.0f, &g_soa);
         seg_gio.V_m += I_gio / (C_SPECIFIC_PF_PER_UM2 * area) * 1.0f;
         if (seg_gio.V_m < -200.0f) seg_gio.V_m = -200.0f;
         if (seg_gio.V_m > 200.0f)  seg_gio.V_m = 200.0f;
@@ -484,15 +485,15 @@ TEST_CASE("Gi/o: No hyperpolarization without agonist", "[biological]") {
     seg_ctrl.intra_ions[ION_K]  = 130.0f; seg_ctrl.extra_ions[ION_K]  = 4.0f;
     seg_ctrl.intra_ions[ION_CL] = 10.0f;  seg_ctrl.extra_ions[ION_CL] = 120.0f;
     seg_ctrl.length = 100.0f; seg_ctrl.radius = 10.0f;
-    seg_ctrl.neurotransmitter[NT_SEROTONIN] = 0.0f;  // нет серотонина
-    seg_ctrl.modifiers[0] = {MOD_NT_RECEPTOR_5HT1A, {0,0,0}, 0.01f, {0.0f, 0.5f}, 2, 0, {0,0}};
+    seg_neuro_nt(&seg_ctrl, NT_SEROTONIN) = 0.0f;  // нет серотонина
+    seg_modifier(&seg_ctrl, 0) = {MOD_NT_RECEPTOR_5HT1A, {0,0,0}, 0.01f, {0.0f, 0.5f}, 2, 0, {0,0}};
     seg_ctrl.modifier_count = 1;
 
     float area = 2.0f * PI * seg_ctrl.radius * seg_ctrl.length;
     float V_start = seg_ctrl.V_m;
 
     for (int t = 0; t < 100; t++) {
-        float I_ctrl = biological_library[MOD_NT_RECEPTOR_5HT1A](&seg_ctrl.modifiers[0], &seg_ctrl, 1.0f);
+        float I_ctrl = biological_library[MOD_NT_RECEPTOR_5HT1A](&seg_modifier(&seg_ctrl, 0), &seg_ctrl, 1.0f, &g_soa);
         seg_ctrl.V_m += I_ctrl / (C_SPECIFIC_PF_PER_UM2 * area) * 1.0f;
         if (seg_ctrl.V_m < -200.0f) seg_ctrl.V_m = -200.0f;
         if (seg_ctrl.V_m > 200.0f)  seg_ctrl.V_m = 200.0f;

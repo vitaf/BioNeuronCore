@@ -12,9 +12,9 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double eaat3_current(Modifier* m, Segment* s, float dt);
-extern double glyt2_current(Modifier* m, Segment* s, float dt);
-extern double gat1_current(Modifier* m, Segment* s, float dt);
+extern double eaat3_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double glyt2_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double gat1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float nt_rel, int nt_idx) {
     Segment s = {};
@@ -23,8 +23,8 @@ static Segment make_seg(float nt_rel, int nt_idx) {
     s.intra_ions[ION_K]  = 140.0f; s.extra_ions[ION_K]  = 4.0f;
     s.intra_ions[ION_CL] = 5.0f; s.extra_ions[ION_CL] = 120.0f;
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.neurotransmitter[nt_idx] = nt_rel;
-    s.modifiers[0].density = 10000.0f;  // большая плотность → детектируемый транспорт
+    seg_neuro_nt(&s, nt_idx) = nt_rel;
+    seg_modifier(&s, 0).density = 10000.0f;  // большая плотность → детектируемый транспорт
     s.modifier_count = 1;
     return s;
 }
@@ -39,14 +39,14 @@ TEST_CASE("Neuronal transporters: литературные константы", 
 // ── EAAT3: стехиометрия 3 Na⁺ внутрь / 1 K⁺ наружу + захват глутамата ──
 TEST_CASE("EAAT3: стехиометрия 3 Na⁺ внутрь / 1 K⁺ наружу", "[eaat3]") {
     Segment s = make_seg(100.0f, NT_GLUTAMATE);
-    s.modifiers[0].type = MOD_EAAT3;
+    seg_modifier(&s, 0).type = MOD_EAAT3;
     float na_before = s.intra_ions[ION_NA];
     float k_before  = s.intra_ions[ION_K];
-    float glu_before = s.neurotransmitter[NT_GLUTAMATE];
-    for (int t = 0; t < 100; t++) eaat3_current(&s.modifiers[0], &s, 0.1f);
+    float glu_before = seg_neuro_nt(&s, NT_GLUTAMATE);
+    for (int t = 0; t < 100; t++) eaat3_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     float dNa = s.intra_ions[ION_NA] - na_before;  // Na⁺ внутрь → +
     float dK  = s.intra_ions[ION_K] - k_before;    // K⁺ наружу → −
-    REQUIRE(s.neurotransmitter[NT_GLUTAMATE] < glu_before);  // глутамат захвачен
+    REQUIRE(seg_neuro_nt(&s, NT_GLUTAMATE) < glu_before);  // глутамат захвачен
     REQUIRE(dNa > 0.0f);
     REQUIRE(dK < 0.0f);
     REQUIRE(dNa == Approx(-3.0f * dK).margin(0.1f * dNa + 1e-9f));  // 3 Na⁺ : 1 K⁺
@@ -55,14 +55,14 @@ TEST_CASE("EAAT3: стехиометрия 3 Na⁺ внутрь / 1 K⁺ нар�
 // ── GlyT2: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь + захват глицина ─────────
 TEST_CASE("GlyT2: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь", "[glyt2]") {
     Segment s = make_seg(100.0f, NT_GLYCINE);
-    s.modifiers[0].type = MOD_GLYT2;
+    seg_modifier(&s, 0).type = MOD_GLYT2;
     float na_before = s.intra_ions[ION_NA];
     float cl_before = s.intra_ions[ION_CL];
-    float gly_before = s.neurotransmitter[NT_GLYCINE];
-    for (int t = 0; t < 50; t++) glyt2_current(&s.modifiers[0], &s, 0.1f);
+    float gly_before = seg_neuro_nt(&s, NT_GLYCINE);
+    for (int t = 0; t < 50; t++) glyt2_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     float dNa = s.intra_ions[ION_NA] - na_before;
     float dCl = s.intra_ions[ION_CL] - cl_before;
-    REQUIRE(s.neurotransmitter[NT_GLYCINE] < gly_before);  // глицин захвачен
+    REQUIRE(seg_neuro_nt(&s, NT_GLYCINE) < gly_before);  // глицин захвачен
     REQUIRE(dNa > 0.0f);
     REQUIRE(dCl > 0.0f);
     REQUIRE(dNa == Approx(3.0f * dCl).margin(0.1f * dNa + 1e-9f));  // 3 Na⁺ : 1 Cl⁻
@@ -71,14 +71,14 @@ TEST_CASE("GlyT2: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь", "[gl
 // ── GAT1: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь + захват GABA ─────────────
 TEST_CASE("GAT1: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь", "[gat1]") {
     Segment s = make_seg(100.0f, NT_GABA);
-    s.modifiers[0].type = MOD_GAT1;
+    seg_modifier(&s, 0).type = MOD_GAT1;
     float na_before = s.intra_ions[ION_NA];
     float cl_before = s.intra_ions[ION_CL];
-    float gaba_before = s.neurotransmitter[NT_GABA];
-    for (int t = 0; t < 50; t++) gat1_current(&s.modifiers[0], &s, 0.1f);
+    float gaba_before = seg_neuro_nt(&s, NT_GABA);
+    for (int t = 0; t < 50; t++) gat1_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     float dNa = s.intra_ions[ION_NA] - na_before;
     float dCl = s.intra_ions[ION_CL] - cl_before;
-    REQUIRE(s.neurotransmitter[NT_GABA] < gaba_before);  // GABA захвачен
+    REQUIRE(seg_neuro_nt(&s, NT_GABA) < gaba_before);  // GABA захвачен
     REQUIRE(dNa > 0.0f);
     REQUIRE(dCl > 0.0f);
     REQUIRE(dNa == Approx(3.0f * dCl).margin(0.1f * dNa + 1e-9f));  // 3 Na⁺ : 1 Cl⁻
@@ -88,8 +88,8 @@ TEST_CASE("GAT1: стехиометрия 3 Na⁺ + 1 Cl⁻ внутрь", "[gat
 TEST_CASE("Neuronal transporters: ток зависит от [NT]", "[eaat3][glyt2][gat1]") {
     Segment hi = make_seg(100.0f, NT_GLUTAMATE);
     Segment lo = make_seg(1.0f, NT_GLUTAMATE);
-    hi.modifiers[0].type = MOD_EAAT3; lo.modifiers[0].type = MOD_EAAT3;
-    float i_hi = eaat3_current(&hi.modifiers[0], &hi, 0.1f);
-    float i_lo = eaat3_current(&lo.modifiers[0], &lo, 0.1f);
+    seg_modifier(&hi, 0).type = MOD_EAAT3; seg_modifier(&lo, 0).type = MOD_EAAT3;
+    float i_hi = eaat3_current(&seg_modifier(&hi, 0), &hi, 0.1f, &g_soa);
+    float i_lo = eaat3_current(&seg_modifier(&lo, 0), &lo, 0.1f, &g_soa);
     REQUIRE(i_hi > i_lo);
 }

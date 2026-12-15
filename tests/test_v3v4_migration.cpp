@@ -8,6 +8,7 @@
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include "bion_format.h"
 #include <cstdio>
@@ -282,21 +283,21 @@ TEST_CASE("v3 file loads and migrates to v5", "[v3v4]") {
     REQUIRE(s->extra_ions[4] == 0.0f);
 
     // Нейромедиаторы: v3 имел 12 → v5 имеет 14
-    for (int j = 0; j < 12; j++) REQUIRE(s->neurotransmitter[j] == 0.0f);
-    REQUIRE(s->neurotransmitter[12] == 0.0f);  // NT_MAGNESIUM
-    REQUIRE(s->neurotransmitter[13] == 0.0f);  // NT_NICOTINE
+    for (int j = 0; j < 12; j++) REQUIRE(seg_neuro_nt(s, j) == 0.0f);
+    REQUIRE(seg_neuro_nt(s, 12) == 0.0f);  // NT_MAGNESIUM
+    REQUIRE(seg_neuro_nt(s, 13) == 0.0f);  // NT_NICOTINE
 
     // intra_nt: v3 не имел → v5 нули
-    for (int j = 0; j < NT_COUNT; j++) REQUIRE(s->intra_nt[j] == 0.0f);
+    for (int j = 0; j < NT_COUNT; j++) REQUIRE(seg_intra_nt(s, j) == 0.0f);
 
     // Модификатор мигрирован
     REQUIRE(s->modifier_count == 1);
-    REQUIRE(s->modifiers[0].type == 142);
-    REQUIRE(s->modifiers[0].density == 0.8f);
+    REQUIRE(seg_modifier(s, 0).type == 142);
+    REQUIRE(seg_modifier(s, 0).density == 0.8f);
     for (int k = 0; k < 8; k++)
-        REQUIRE(s->modifiers[0].state[k] == float(k + 1));
-    REQUIRE(s->modifiers[0].active_vars == 3);
-    REQUIRE(s->modifiers[0].flags == 0);
+        REQUIRE(seg_modifier(s, 0).state[k] == float(k + 1));
+    REQUIRE(seg_modifier(s, 0).active_vars == 3);
+    REQUIRE(seg_modifier(s, 0).flags == 0);
 
     // ATP/temperature/I_buffer
     REQUIRE(s->ATP_level == 1.0f);
@@ -365,7 +366,7 @@ TEST_CASE("v3 migration zeroes intra_nt array", "[v3v4]") {
     // intra_nt должно быть полностью занулено после миграции
     for (uint32_t i = 0; i < data.num_segments; i++) {
         for (int j = 0; j < NT_COUNT; j++) {
-            REQUIRE(data.segments[i].intra_nt[j] == 0.0f);
+            REQUIRE(seg_intra_nt(&data.segments[i], j) == 0.0f);
         }
     }
 
@@ -489,19 +490,34 @@ static void write_v10_synapse_file(const char* path, uint32_t file_sz_synapse,
     conn.segment_a = 0; conn.segment_b = 1; conn.is_intracellular = 0; // 0 = bypass геометрии
     fwrite(&conn, sizeof(IntraConnection), 1, f);
 
-    Synapse syn = {};
-    syn.id = 5;
-    syn.pre_segment = 0;
-    syn.post_segment = 1;
-    syn.type = SYNAPSE_TYPE_CHEMICAL;
-    syn.weight = 2.5f;
-    syn.release_probability = 0.7f;
-    syn.RRP = 42.0f;
-    syn.RRP_max = 100.0f;
-    syn.RRP_recovery = 0.05f;
-    syn.bouton_Ca = 123.456f;
-    REQUIRE(on_disk_syn_sz <= sizeof(Synapse));
-    fwrite(&syn, on_disk_syn_sz, 1, f);  // 840 отсекает bouton_Ca (последние 4 байта)
+    // Пишем ИСТОРИЧЕСКИЙ синапс (v10=840 / v11=844), а не текущий Synapse (1568).
+    // Поле bouton_Ca в v11 — последнее (offset 840), v10 его не содержит.
+    if (on_disk_syn_sz == BION_SYNAPSE_SIZE_V10) {
+        SynapseV10 syn = {};
+        syn.id = 5;
+        syn.pre_segment = 0;
+        syn.post_segment = 1;
+        syn.type = SYNAPSE_TYPE_CHEMICAL;
+        syn.weight = 2.5f;
+        syn.release_probability = 0.7f;
+        syn.RRP = 42.0f;
+        syn.RRP_max = 100.0f;
+        syn.RRP_recovery = 0.05f;
+        fwrite(&syn, sizeof(SynapseV10), 1, f);
+    } else {
+        SynapseV11 syn = {};
+        syn.base.id = 5;
+        syn.base.pre_segment = 0;
+        syn.base.post_segment = 1;
+        syn.base.type = SYNAPSE_TYPE_CHEMICAL;
+        syn.base.weight = 2.5f;
+        syn.base.release_probability = 0.7f;
+        syn.base.RRP = 42.0f;
+        syn.base.RRP_max = 100.0f;
+        syn.base.RRP_recovery = 0.05f;
+        syn.bouton_Ca = 123.456f;
+        fwrite(&syn, sizeof(SynapseV11), 1, f);
+    }
 
     fclose(f);
 }
@@ -625,13 +641,13 @@ TEST_CASE("v9 file with 1692-byte segments migrates to current", "[v3v4][segment
     REQUIRE(s->intra_ions[0] == 1.0f);
     REQUIRE(s->intra_ions[4] == 5.0f);
     REQUIRE(s->extra_ions[0] == 10.0f);
-    REQUIRE(s->intra_nt[0] == 0.0f);
-    REQUIRE(s->intra_nt[13] == 13.0f);
-    REQUIRE(s->intra_nt[14] == 0.0f);       // капсаицин — новое поле
-    REQUIRE(s->neurotransmitter[13] == 113.0f);
-    REQUIRE(s->neurotransmitter[14] == 0.0f);
+    REQUIRE(seg_intra_nt(s, 0) == 0.0f);
+    REQUIRE(seg_intra_nt(s, 13) == 13.0f);
+    REQUIRE(seg_intra_nt(s, 14) == 0.0f);       // капсаицин — новое поле
+    REQUIRE(seg_neuro_nt(s, 13) == 113.0f);
+    REQUIRE(seg_neuro_nt(s, 14) == 0.0f);
     REQUIRE(s->modifier_count == 1);
-    REQUIRE(s->modifiers[0].density == 0.8f);
+    REQUIRE(seg_modifier(s, 0).density == 0.8f);
     REQUIRE(s->segment_type == 1);
     REQUIRE(s->ATP_level == 1.0f);
     REQUIRE(s->temperature == 310.15f);
@@ -714,9 +730,9 @@ TEST_CASE("v9 file with 836-byte synapses migrates to current", "[v3v4][synapse_
     REQUIRE(s->post_segment == 1);
     REQUIRE(s->weight == 2.5f);
     REQUIRE(s->release_probability == 0.7f);
-    REQUIRE(s->cleft_neurotransmitter[0] == 0.0f);
-    REQUIRE(s->cleft_neurotransmitter[13] == 13.0f);
-    REQUIRE(s->cleft_neurotransmitter[14] == 0.0f);  // капсаицин — новое поле
+    REQUIRE(syn_cleft_nt(s, 0) == 0.0f);
+    REQUIRE(syn_cleft_nt(s, 13) == 13.0f);
+    REQUIRE(syn_cleft_nt(s, 14) == 0.0f);  // капсаицин — новое поле
     REQUIRE(s->facilitation == 0.3f);
     REQUIRE(s->depression == 0.2f);
     REQUIRE(s->RRP == 42.0f);

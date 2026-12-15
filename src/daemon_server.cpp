@@ -6,6 +6,7 @@
 #include "daemon_log.h"
 #include "bion_loader.h"
 #include "modifier_interface.h"
+#include "modifier_helpers.h"
 #include "plugin_manager.h"
 #include "consolidation.h"
 #include <cstdio>
@@ -40,13 +41,13 @@ extern "C" void core_run_tick(Segment*, uint32_t, IntraConnection*, uint32_t,
                                RampStimulus*, uint32_t*, IonInjection*, uint32_t*,
                                LigandInjection*, uint32_t*, MechanoStimulus*, uint32_t*);
 extern "C" void core_run_tick_ctx(struct SessionContext*,
-                               Segment*, uint32_t, IntraConnection*, uint32_t,
-                               Synapse*, uint32_t, uint8_t, uint64_t*, float,
+                               Segment*, uint32_t*, uint32_t, IntraConnection*, uint32_t*, uint32_t,
+                               Synapse*, uint32_t*, uint32_t, uint8_t, uint64_t*, float,
                                CurrentStimulus*, uint32_t*, VoltageClamp*, uint32_t*,
                                RampStimulus*, uint32_t*, IonInjection*, uint32_t*,
                                LigandInjection*, uint32_t*);
 extern "C" void core_init_consolidation_ctx(struct SessionContext*, Neuron*, uint32_t, Nucleus*, uint32_t);
-extern "C" void core_start_consolidation_ctx(struct SessionContext*, Segment*, uint32_t, Synapse*, uint32_t*, uint32_t, uint64_t*);
+extern "C" void core_start_consolidation_ctx(struct SessionContext*, Segment*, uint32_t*, uint32_t, IntraConnection*, uint32_t*, uint32_t, Synapse*, uint32_t*, uint32_t, uint64_t*);
 extern "C" void core_stop_consolidation_ctx(struct SessionContext*);
 extern "C" void core_compute_metrics(Segment*, uint32_t, Neuron*, uint32_t, uint64_t, char*, size_t);
 extern "C" const char* core_version_string();
@@ -237,8 +238,7 @@ bool DaemonServer::init(const DaemonConfig& cfg) {
             return false;
         };
 
-        load_backend("libbiocore_gpu_backend_intel.so", "intel");
-        load_backend("libbiocore_gpu_backend_cuda.so", "cuda");
+        load_backend("libbiocore_gpu_backend.so", "acpp");
 
         if (gpu_backends_.empty()) DLOG_INFO("GPU backend not found, CPU only");
     }
@@ -251,11 +251,8 @@ bool DaemonServer::init(const DaemonConfig& cfg) {
 
 const DaemonServer::GpuBackendHandle* DaemonServer::backendForDevice(int global_device_index) const {
     if (global_device_index < 0 || global_device_index >= (int)gpu_devices_.size()) return nullptr;
-    const char* wanted = gpu_devices_[global_device_index].backend_type;
-    for (auto& bh : gpu_backends_) {
-        if (bh.backend_type == wanted) return &bh;
-    }
-    return nullptr;
+    if (gpu_backends_.empty()) return nullptr;
+    return &gpu_backends_[0];  // единый acpp-бэкенд (backend_type выбирается рантаймом)
 }
 
 void DaemonServer::initDefaultSession() {
@@ -661,9 +658,9 @@ void DaemonServer::dispatchMessage(int fd, uint32_t type, const uint8_t* payload
         float dt = 0.1f;
         for (uint32_t t = 0; t < ticks; t++) {
             core_run_tick_ctx(ctx,
-                _segments(), num_segments(),
-                _connections(), num_connections(),
-                _synapses(), num_synapses(),
+                _segments(), &num_segments(), num_segments(),
+                _connections(), &num_connections(), num_connections(),
+                _synapses(), &num_synapses(), num_synapses(),
                 0, &ctx->sim_tick_counter, dt,
                 ctx->stimuli, &ctx->stimulus_count,
                 nullptr, nullptr, nullptr, nullptr,
@@ -1035,7 +1032,7 @@ void DaemonServer::dispatchMessage(int fd, uint32_t type, const uint8_t* payload
         // Загружаем BION из чекпоинта
         BionData bd;
         memset(&bd, 0, sizeof(bd));
-        int ret = bion_load_host(filename.c_str(), &bd);
+        int ret = bion_load_host_capacity(filename.c_str(), &bd, 1024, 1024, 1024);  // headroom для роста топологии
         if (ret != 0) { sendError(type, ERR_FILE_NOT_FOUND, "checkpoint file not found"); break; }
 
         // Останавливаем симуляцию перед заменой данных
@@ -1053,6 +1050,9 @@ void DaemonServer::dispatchMessage(int fd, uint32_t type, const uint8_t* payload
             num_segments()    = bd.num_segments;
             num_synapses()    = bd.num_synapses;
             num_connections() = bd.num_connections;
+            seg_capacity()    = bd.seg_capacity;
+            syn_capacity()    = bd.syn_capacity;
+            conn_capacity()   = bd.conn_capacity;
             num_neurons()     = bd.num_neurons;
             num_nuclei()      = bd.num_nuclei;
             simDataFromGpu()  = false;  // данные от bion_load_host — обычная память
@@ -1248,8 +1248,8 @@ void DaemonServer::dispatchMessage(int fd, uint32_t type, const uint8_t* payload
                 if (found) {
                     for (uint32_t si = 0; si < num_segments(); si++) {
                         for (int mi = 0; mi < MAX_MODIFIERS_PER_SEGMENT; mi++) {
-                            if (_segments()[si].modifiers[mi].type == tid) {
-                                _segments()[si].modifiers[mi].state[0] = val;
+                            if (seg_modifier(&_segments()[si], mi).type == tid) {
+                                seg_modifier(&_segments()[si], mi).state[0] = val;
                                 break;
                             }
                         }
@@ -1275,9 +1275,9 @@ void DaemonServer::dispatchMessage(int fd, uint32_t type, const uint8_t* payload
         float dt = 0.1f;
         for (uint32_t tick = 0; tick < ticks; tick++) {
             core_run_tick_ctx(ctx,
-                              _segments(), num_segments(),
-                              _connections(), num_connections(),
-                              _synapses(), num_synapses(),
+                              _segments(), &num_segments(), num_segments(),
+                              _connections(), &num_connections(), num_connections(),
+                              _synapses(), &num_synapses(), num_synapses(),
                               0, &ctx->sim_tick_counter, dt,
                               nullptr, nullptr, nullptr, nullptr,
                               nullptr, nullptr, nullptr, nullptr,
@@ -1483,9 +1483,9 @@ bool DaemonServer::startSim(float multiplier, float target_hz) {
 
     // Start consolidation (per-session)
     if (!consolidation_started() && _nuclei() && num_nuclei() > 0) {
-        core_start_consolidation_ctx(current_ctx_, _segments(), num_segments(),
-                                      _synapses(), &num_synapses(),
-                                      num_synapses() > 0 ? num_synapses() * 2 : 1000,
+        core_start_consolidation_ctx(current_ctx_, _segments(), &num_segments(), num_segments(),
+                                      _connections(), &num_connections(), num_connections(),
+                                      _synapses(), &num_synapses(), num_synapses(),
                                       &sim_tick_counter());
         consolidation_started() = true;
     }
@@ -1651,17 +1651,19 @@ void DaemonServer::simulationLoop(SessionContext* ctx) {
                         if (io_buf[j].segment_id == s->id && io_buf[j].ion_idx < ION_COUNT)
                             (io_buf[j].extracellular ? s->extra_ions : s->intra_ions)[io_buf[j].ion_idx] += io_buf[j].amount_mM;
                     for (uint32_t l = 0; l < lg_cnt; l++)
-                        if (lg_buf[l].segment_id == s->id && lg_buf[l].nt_idx < NT_COUNT)
-                            (lg_buf[l].intracellular ? s->intra_nt : s->neurotransmitter)[lg_buf[l].nt_idx] += lg_buf[l].amount;
+                        if (lg_buf[l].segment_id == s->id && lg_buf[l].nt_idx < NT_COUNT) {
+                            if (lg_buf[l].intracellular) seg_intra_nt(s, lg_buf[l].nt_idx) += lg_buf[l].amount;
+                            else seg_neuro_nt(s, lg_buf[l].nt_idx) += lg_buf[l].amount;
+                        }
                 }
                 bh->run_tick_(ctx->gpu_sim, dt);
                 ctx->sim_tick_counter++;
             } else {
                 // CPU-путь (per-session изоляция)
                 core_run_tick_ctx(ctx,
-                              ctx->segments, ctx->num_segments,
-                              ctx->connections, ctx->num_connections,
-                              ctx->synapses, ctx->num_synapses,
+                              ctx->segments, &ctx->num_segments, ctx->num_segments,
+                              ctx->connections, &ctx->num_connections, ctx->num_connections,
+                              ctx->synapses, &ctx->num_synapses, ctx->num_synapses,
                               0, &ctx->sim_tick_counter, dt,
                               stim_cnt > 0 ? stim_buf : nullptr, stim_cnt > 0 ? &stim_cnt : nullptr,
                               vc_cnt > 0 ? vc_buf : nullptr, vc_cnt > 0 ? &vc_cnt : nullptr,
@@ -1801,12 +1803,8 @@ SessionContext* DaemonServer::createSession(uint32_t session_id, int gpu_device_
         if (bh) {
             ctx->gpu_backend_handle = (void*)bh;  // сохранить указатель на бекенд
             if (bh->create_on_device_) {
-                // Локальный индекс внутри бекенда
+                // Единый acpp-бэкенд: глобальный индекс == локальный
                 int local_idx = gpu_device_index;
-                for (int d = 0; d < gpu_device_index && d < (int)gpu_devices_.size(); d++) {
-                    if (strcmp(gpu_devices_[d].backend_type, bh->backend_type.c_str()) != 0)
-                        local_idx--;
-                }
                 ctx->gpu_sim = bh->create_on_device_(local_idx);
             }
             if (!ctx->gpu_sim && bh->create_) {

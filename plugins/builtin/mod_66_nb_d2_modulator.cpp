@@ -22,7 +22,7 @@
 #define NB_D2_BETA2   0.3f
 
 static double nb_d2_modulator_impl(Modifier* m, Segment* s, float dt) {
-    float DA = s->neurotransmitter[NT_DOPAMINE];
+    float DA = seg_neuro_nt(s, NT_DOPAMINE);
     double phi2 = m->state[0];
 
     float DA_n = powf(DA, NB_D2_N_D2);

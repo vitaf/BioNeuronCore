@@ -10,9 +10,9 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double nav17_current(Modifier* m, Segment* s, float dt);
-extern double nav13_current(Modifier* m, Segment* s, float dt);
-extern double trpv1_channel_current(Modifier* m, Segment* s, float dt);
+extern double nav17_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double nav13_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double trpv1_channel_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V) {
     Segment s = {};
@@ -28,45 +28,45 @@ static Segment make_seg(float V) {
 // ИНАКТИВАЦИЯ: h_inf ≈ 0.5 при V½_инакт (Nav1.7 = −71, Nav1.3 = −51.8).
 TEST_CASE("Инактивация: h_inf≈0.5 при V½_инакт", "[gating]") {
     Segment s = make_seg(-71.0f);  // Nav1.7 V½_инакт
-    s.modifiers[0].type = MOD_NAV17; s.modifiers[0].density = 1.0f;
+    seg_modifier(&s, 0).type = MOD_NAV17; seg_modifier(&s, 0).density = 1.0f;
     // m при −71 закрыт (m_inf→0), но h_inf проверяем: при −71 h_inf≈0.5
     // запускаем от состояния h=1 (state[1]=1), при −71 m→0 → open→0, но h спадает к 0.5
-    s.modifiers[0].state[1] = 1.0f;  // h стартует открытым
-    for (int i = 0; i < 100; i++) nav17_current(&s.modifiers[0], &s, 0.1f);  // 10 мс >> τ_h 1.2
-    REQUIRE(s.modifiers[0].state[1] == Approx(0.5f).margin(0.1f));  // h_inf ≈ 0.5 при V½
+    seg_modifier(&s, 0).state[1] = 1.0f;  // h стартует открытым
+    for (int i = 0; i < 100; i++) nav17_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);  // 10 мс >> τ_h 1.2
+    REQUIRE(seg_modifier(&s, 0).state[1] == Approx(0.5f).margin(0.1f));  // h_inf ≈ 0.5 при V½
 }
 
 // ДЕАКТИВАЦИЯ: после деполяризации (m→1) реполяризация к −100 закрывает m (m→0).
 TEST_CASE("Деактивация: m закрывается при реполяризации", "[gating]") {
     Segment s = make_seg(20.0f);
-    s.modifiers[0].type = MOD_NAV17; s.modifiers[0].density = 1.0f;
-    for (int i = 0; i < 20; i++) nav17_current(&s.modifiers[0], &s, 0.5f);  // m→1 (актив.)
-    float m_open = s.modifiers[0].state[0];
+    seg_modifier(&s, 0).type = MOD_NAV17; seg_modifier(&s, 0).density = 1.0f;
+    for (int i = 0; i < 20; i++) nav17_current(&seg_modifier(&s, 0), &s, 0.5f, &g_soa);  // m→1 (актив.)
+    float m_open = seg_modifier(&s, 0).state[0];
     REQUIRE(m_open > 0.8f);  // m активирован при +20
     // реполяризация к −100
     s.V_m = -100.0f;
-    for (int i = 0; i < 20; i++) nav17_current(&s.modifiers[0], &s, 0.5f);  // m закрывается
-    REQUIRE(s.modifiers[0].state[0] < 0.3f);  // m деактивировался
+    for (int i = 0; i < 20; i++) nav17_current(&seg_modifier(&s, 0), &s, 0.5f, &g_soa);  // m закрывается
+    REQUIRE(seg_modifier(&s, 0).state[0] < 0.3f);  // m деактивировался
 }
 
 // ДЕСЕНСИТИЗАЦИЯ: TRPV1 d растёт с внутриклеточным Ca²⁺.
 TEST_CASE("Десенситизация: TRPV1 d растёт с Ca²⁺", "[gating]") {
     Segment s = make_seg(-60.0f);
-    s.modifiers[0].type = MOD_TRPV1_CHANNEL; s.modifiers[0].density = 1.0f;
-    s.modifiers[0].state[4] = 10.0f;  // капсаицин (насыщающий)
+    seg_modifier(&s, 0).type = MOD_TRPV1_CHANNEL; seg_modifier(&s, 0).density = 1.0f;
+    seg_modifier(&s, 0).state[4] = 10.0f;  // капсаицин (насыщающий)
     // поднимаем Ca²⁺ внутриклеточно
     s.intra_ions[ION_CA] = 0.001f;  // 1 µM
-    for (int i = 0; i < 2000; i++) trpv1_channel_current(&s.modifiers[0], &s, 0.1f);  // τ_desens 150 мс → 200 мс
-    REQUIRE(s.modifiers[0].state[1] > 0.5f);  // d выросло (десенситизация)
+    for (int i = 0; i < 2000; i++) trpv1_channel_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);  // τ_desens 150 мс → 200 мс
+    REQUIRE(seg_modifier(&s, 0).state[1] > 0.5f);  // d выросло (десенситизация)
 }
 
 // RECOVERY: Nav1.3 h восстанавливается при гиперполяризации.
 TEST_CASE("Recovery: h восстанавливается при гиперполяризации", "[gating]") {
     Segment s = make_seg(0.0f);
-    s.modifiers[0].type = MOD_NAV13; s.modifiers[0].density = 1.0f;
-    for (int i = 0; i < 100; i++) nav13_current(&s.modifiers[0], &s, 0.5f);  // h→0 при 0 мВ
-    REQUIRE(s.modifiers[0].state[1] < 0.3f);  // h инактивирован
+    seg_modifier(&s, 0).type = MOD_NAV13; seg_modifier(&s, 0).density = 1.0f;
+    for (int i = 0; i < 100; i++) nav13_current(&seg_modifier(&s, 0), &s, 0.5f, &g_soa);  // h→0 при 0 мВ
+    REQUIRE(seg_modifier(&s, 0).state[1] < 0.3f);  // h инактивирован
     s.V_m = -100.0f;  // гиперполяризация
-    for (int i = 0; i < 100; i++) nav13_current(&s.modifiers[0], &s, 0.5f);  // h→1
-    REQUIRE(s.modifiers[0].state[1] > 0.7f);  // h восстановился
+    for (int i = 0; i < 100; i++) nav13_current(&seg_modifier(&s, 0), &s, 0.5f, &g_soa);  // h→1
+    REQUIRE(seg_modifier(&s, 0).state[1] > 0.7f);  // h восстановился
 }

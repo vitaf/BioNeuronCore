@@ -11,15 +11,18 @@
 #include "modifier_helpers.h"
 
 // Сегмент с MOD_CAMP_PKA; опционально — активированный Gs-рецептор D1.
+static uint32_t g_test_mod_off = 0;
 static Segment make_seg(bool with_gs, float gs_act) {
-    Segment s = {};
+    Segment s = {}; s.mod_offset = g_test_mod_off; g_test_mod_off += 4;
     s.ATP_level = 1.0f;                    // 1 мМ ATP
-    s.modifiers[0].type = MOD_CAMP_PKA;
-    s.modifiers[0].density = 1.0f;
+    seg_modifier(&s, 0) = {};
+    seg_modifier(&s, 0).type = MOD_CAMP_PKA;
+    seg_modifier(&s, 0).density = 1.0f;
     s.modifier_count = 1;
     if (with_gs) {
-        s.modifiers[1].type = MOD_NT_RECEPTOR_D1;
-        s.modifiers[1].state[0] = gs_act;  // Gαs-активация
+        seg_modifier(&s, 1) = {};
+        seg_modifier(&s, 1).type = MOD_NT_RECEPTOR_D1;
+        seg_modifier(&s, 1).state[0] = gs_act;  // Gαs-активация
         s.modifier_count = 2;
     }
     return s;
@@ -27,8 +30,8 @@ static Segment make_seg(bool with_gs, float gs_act) {
 
 TEST_CASE("cAMP: базальный [cAMP] ~0.1 µM (без Gs)", "[camp_pka]") {
     Segment s = make_seg(false, 0.0f);
-    for (int t = 0; t < 50000; t++) camp_pka_step(&s.modifiers[0], &s, 0.1f);  // 5 с → равновесие (PDE τ~2с)
-    float camp = s.modifiers[0].state[0];
+    for (int t = 0; t < 50000; t++) camp_pka_step(&seg_modifier(&s, 0), &s, 0.1f);  // 5 с → равновесие (PDE τ~2с)
+    float camp = seg_modifier(&s, 0).state[0];
     INFO("[cAMP]=" << camp << " µM");
     REQUIRE(camp > 0.05f);
     REQUIRE(camp < 0.5f);
@@ -38,46 +41,46 @@ TEST_CASE("cAMP: Gs-активация поднимает [cAMP] выше баз
     Segment s_base = make_seg(false, 0.0f);
     Segment s_gs   = make_seg(true, 1.0f);
     for (int t = 0; t < 50000; t++) {
-        camp_pka_step(&s_base.modifiers[0], &s_base, 0.1f);
-        camp_pka_step(&s_gs.modifiers[0], &s_gs, 0.1f);
+        camp_pka_step(&seg_modifier(&s_base, 0), &s_base, 0.1f);
+        camp_pka_step(&seg_modifier(&s_gs, 0), &s_gs, 0.1f);
     }
-    INFO("basal=" << s_base.modifiers[0].state[0] << " gs=" << s_gs.modifiers[0].state[0]);
-    REQUIRE(s_gs.modifiers[0].state[0] > s_base.modifiers[0].state[0]);
-    REQUIRE(s_gs.modifiers[0].state[0] > 1.0f);  // существенно выше базального
+    INFO("basal=" << seg_modifier(&s_base, 0).state[0] << " gs=" << seg_modifier(&s_gs, 0).state[0]);
+    REQUIRE(seg_modifier(&s_gs, 0).state[0] > seg_modifier(&s_base, 0).state[0]);
+    REQUIRE(seg_modifier(&s_gs, 0).state[0] > 1.0f);  // существенно выше базального
 }
 
 TEST_CASE("cAMP: Gi/o-ингибирование AC — D2 снижает [cAMP] ниже базального", "[camp_pka]") {
     Segment s_base = make_seg(false, 0.0f);
     Segment s_gi   = make_seg(false, 0.0f);
-    s_gi.modifiers[1].type = MOD_NT_RECEPTOR_D2;  // Gi/o
-    s_gi.modifiers[1].state[0] = 1.0f;            // Gαi активен
+    seg_modifier(&s_gi, 1).type = MOD_NT_RECEPTOR_D2;  // Gi/o
+    seg_modifier(&s_gi, 1).state[0] = 1.0f;            // Gαi активен
     s_gi.modifier_count = 2;
     for (int t = 0; t < 50000; t++) {
-        camp_pka_step(&s_base.modifiers[0], &s_base, 0.1f);
-        camp_pka_step(&s_gi.modifiers[0], &s_gi, 0.1f);
+        camp_pka_step(&seg_modifier(&s_base, 0), &s_base, 0.1f);
+        camp_pka_step(&seg_modifier(&s_gi, 0), &s_gi, 0.1f);
     }
-    INFO("basal=" << s_base.modifiers[0].state[0] << " gi=" << s_gi.modifiers[0].state[0]);
-    REQUIRE(s_gi.modifiers[0].state[0] < s_base.modifiers[0].state[0]);
-    REQUIRE(s_gi.modifiers[0].state[1] < s_base.modifiers[0].state[1]);  // PKA ниже
+    INFO("basal=" << seg_modifier(&s_base, 0).state[0] << " gi=" << seg_modifier(&s_gi, 0).state[0]);
+    REQUIRE(seg_modifier(&s_gi, 0).state[0] < seg_modifier(&s_base, 0).state[0]);
+    REQUIRE(seg_modifier(&s_gi, 0).state[1] < seg_modifier(&s_base, 0).state[1]);  // PKA ниже
 }
 
 TEST_CASE("PKA: Hill(cAMP) — растёт с [cAMP]", "[camp_pka]") {
     Segment s_base = make_seg(false, 0.0f);
     Segment s_gs   = make_seg(true, 1.0f);
     for (int t = 0; t < 50000; t++) {
-        camp_pka_step(&s_base.modifiers[0], &s_base, 0.1f);
-        camp_pka_step(&s_gs.modifiers[0], &s_gs, 0.1f);
+        camp_pka_step(&seg_modifier(&s_base, 0), &s_base, 0.1f);
+        camp_pka_step(&seg_modifier(&s_gs, 0), &s_gs, 0.1f);
     }
-    INFO("PKA_base=" << s_base.modifiers[0].state[1] << " PKA_gs=" << s_gs.modifiers[0].state[1]);
-    REQUIRE(s_base.modifiers[0].state[1] < 0.5f);   // базальная PKA ниже половины
-    REQUIRE(s_gs.modifiers[0].state[1] > 0.9f);     // насыщенная PKA ≈ 1
+    INFO("PKA_base=" << seg_modifier(&s_base, 0).state[1] << " PKA_gs=" << seg_modifier(&s_gs, 0).state[1]);
+    REQUIRE(seg_modifier(&s_base, 0).state[1] < 0.5f);   // базальная PKA ниже половины
+    REQUIRE(seg_modifier(&s_gs, 0).state[1] > 0.9f);     // насыщенная PKA ≈ 1
 }
 
 TEST_CASE("Кросс-модуляция: segment_camp_um/segment_pka_act читают пул", "[camp_pka]") {
     Segment s = make_seg(true, 1.0f);
-    for (int t = 0; t < 5000; t++) camp_pka_step(&s.modifiers[0], &s, 0.1f);
-    REQUIRE(segment_camp_um(&s) == Approx(s.modifiers[0].state[0]).epsilon(1e-6));
-    REQUIRE(segment_pka_act(&s) == Approx(s.modifiers[0].state[1]).epsilon(1e-6));
+    for (int t = 0; t < 5000; t++) camp_pka_step(&seg_modifier(&s, 0), &s, 0.1f);
+    REQUIRE(segment_camp_um(&s) == Approx(seg_modifier(&s, 0).state[0]).epsilon(1e-6));
+    REQUIRE(segment_pka_act(&s) == Approx(seg_modifier(&s, 0).state[1]).epsilon(1e-6));
 
     // Без каскада — default (базальный cAMP, PKA=0)
     Segment no_cascade = make_seg(false, 0.0f);

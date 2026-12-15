@@ -12,8 +12,8 @@
 #include <cstring>
 
 static const char* so_names[] = {
-    "libbiocore_gpu_backend_intel.so",
-    "libbiocore_gpu_backend_cuda.so",
+    "libbiocore_gpu_backend.so",
+    "libbiocore_gpu_backend.so",
     nullptr
 };
 

@@ -10,7 +10,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double glast_current(Modifier* m, Segment* s, float dt);
+extern double glast_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float glu_rel) {
     Segment s = {};
@@ -19,9 +19,9 @@ static Segment make_seg(float glu_rel) {
     s.intra_ions[ION_K]  = 140.0f; s.extra_ions[ION_K]  = 4.0f;
     s.intra_ions[ION_CL] = 5.0f; s.extra_ions[ION_CL] = 120.0f;
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.neurotransmitter[NT_GLUTAMATE] = glu_rel;
-    s.modifiers[0].type = MOD_GLAST;
-    s.modifiers[0].density = 1.0f;
+    seg_neuro_nt(&s, NT_GLUTAMATE) = glu_rel;
+    seg_modifier(&s, 0).type = MOD_GLAST;
+    seg_modifier(&s, 0).density = 1.0f;
     s.modifier_count = 1;
     return s;
 }
@@ -44,18 +44,18 @@ TEST_CASE("GLAST: Michaelis-Menten насыщение (K_m=10 отн.ед.)", "[
 TEST_CASE("GLAST: ток зависит от [Glu] (Michaelis-Menten)", "[glast]") {
     Segment s_hi = make_seg(100.0f);  // высокий Glu
     Segment s_lo = make_seg(1.0f);    // низкий Glu
-    float i_hi = glast_current(&s_hi.modifiers[0], &s_hi, 0.1f);
-    float i_lo = glast_current(&s_lo.modifiers[0], &s_lo, 0.1f);
+    float i_hi = glast_current(&seg_modifier(&s_hi, 0), &s_hi, 0.1f, &g_soa);
+    float i_lo = glast_current(&seg_modifier(&s_lo, 0), &s_lo, 0.1f, &g_soa);
     REQUIRE(i_hi > i_lo);
 }
 
 // ── Стехиометрия: 3 Na⁺ внутрь : 1 K⁺ наружу ──────────────────────────
 TEST_CASE("GLAST: стехиометрия 3 Na⁺ внутрь / 1 K⁺ наружу", "[glast]") {
     Segment s = make_seg(100.0f);
-    s.modifiers[0].density = 10000.0f;  // большая плотность → детектируемый транспорт
+    seg_modifier(&s, 0).density = 10000.0f;  // большая плотность → детектируемый транспорт
     float na_before = s.intra_ions[ION_NA];
     float k_before  = s.intra_ions[ION_K];
-    for (int t = 0; t < 100; t++) glast_current(&s.modifiers[0], &s, 0.1f);
+    for (int t = 0; t < 100; t++) glast_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     float dNa = s.intra_ions[ION_NA] - na_before;  // Na⁺ внутрь → +
     float dK  = s.intra_ions[ION_K] - k_before;    // K⁺ наружу → −
     REQUIRE(dNa > 0.0f);
@@ -67,9 +67,9 @@ TEST_CASE("GLAST: стехиометрия 3 Na⁺ внутрь / 1 K⁺ нар�
 // ── Захват глутамата ──────────────────────────────────────────────────
 TEST_CASE("GLAST: захватывает глутамат (clears ambient Glu)", "[glast]") {
     Segment s = make_seg(100.0f);
-    s.modifiers[0].density = 10000.0f;
-    float glu_before = s.neurotransmitter[NT_GLUTAMATE];
-    for (int t = 0; t < 100; t++) glast_current(&s.modifiers[0], &s, 0.1f);
-    REQUIRE(s.neurotransmitter[NT_GLUTAMATE] < glu_before);
-    REQUIRE(s.neurotransmitter[NT_GLUTAMATE] >= 0.0f);
+    seg_modifier(&s, 0).density = 10000.0f;
+    float glu_before = seg_neuro_nt(&s, NT_GLUTAMATE);
+    for (int t = 0; t < 100; t++) glast_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
+    REQUIRE(seg_neuro_nt(&s, NT_GLUTAMATE) < glu_before);
+    REQUIRE(seg_neuro_nt(&s, NT_GLUTAMATE) >= 0.0f);
 }

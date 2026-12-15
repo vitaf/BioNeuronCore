@@ -19,6 +19,10 @@
 #define VM_CLAMP_MIN  -120.0f  // био: ниже EK≈-90mV нейрон не уходит (было -200)
 #define VM_CLAMP_MAX   150.0f
 
+// Кламп dV шага 4 (единый для CPU/GPU): явный Эйлер неустойчив на тонких сегментах
+// (AIS C_m≈0.63 пФ) при спайках. 50 мВ/тик = 500 мВ/мс — выше био, ниже runaway.
+#define MAX_DV_PER_TICK  50.0f
+
 // ═══════════════════════════════════════════════════════════════
 // SYNAPTIC RELEASE
 // ═══════════════════════════════════════════════════════════════
@@ -53,6 +57,11 @@
 #define SYT_KD_UM    10.0f
 #define SYT_HILL      4.0f
 
+// Синаптотагмин-7 (Ca²⁺-сенсор DCV-выброса нейропептидов, #153): выше аффинность
+// (Kd≈2 µM vs Syt1 10 µM), медленнее (асинхронный/поддерживаемый выброс, τ≈200 мс), Hill n=2.
+#define DCV_SYT7_KD_UM    2.0f
+#define DCV_SYT7_TAU_MS   200.0f
+
 // Пресинаптический микродомен Ca²⁺ (бутон): Cav2.1 накачивает Ca²⁺ в крошечный объём
 // (~0.1 мкм³), PMCA/буфер убирают. Объём бутона << сомы → рост Ca²⁺ до 10–100 µM при спайке.
 #define BOUTON_VOLUME_UM3     0.1f   // объём пресинаптического бутона (мкм³)
@@ -76,8 +85,8 @@
 // (dIN↔dIN = Cx36, глия↔глия = Cx43). Cx36 — наименее Vj-зависимый коннексин (Srinivas 1999,
 // Teubner 2000): быстрый Vj-гейт почти отсутствует. Cx43 — Vj-зависимый: закрывается при
 // |Vj| > ~40 мВ (Boltzmann, Moreno 1994). Общий медленный Ca²⁺/CaM-гейт — m_slow.
-BIOCORE_HOST_DEVICE static inline float gap_junction_g_eff(const Segment* pre, const Segment* post,
-                                                           float m_slow, float Vj) {
+BIOCORE_HOST_DEVICE static inline float gap_junction_g_eff(const SoAStorage* st, const Segment* pre,
+                                                           const Segment* post, float m_slow, float Vj) {
     uint8_t pre_mc = pre->modifier_count;
     if (pre_mc > MAX_MODIFIERS_PER_SEGMENT) pre_mc = 0;
     uint8_t post_mc = post->modifier_count;
@@ -90,13 +99,13 @@ BIOCORE_HOST_DEVICE static inline float gap_junction_g_eff(const Segment* pre, c
         float density = 0.0f;
         float f = 1.0f;
         for (uint8_t j = 0; j < pre_mc; j++)
-            if (pre->modifiers[j].type == cx_type) {
-                density = pre->modifiers[j].density;
-                f *= pre->modifiers[j].state[0] * pre->modifiers[j].state[4];
+            if (seg_modifier(st, pre, j).type == cx_type) {
+                density = seg_modifier(st, pre, j).density;
+                f *= seg_modifier(st, pre, j).state[0] * seg_modifier(st, pre, j).state[4];
             }
         for (uint8_t j = 0; j < post_mc; j++)
-            if (post->modifiers[j].type == cx_type)
-                f *= post->modifiers[j].state[0] * post->modifiers[j].state[4];
+            if (seg_modifier(st, post, j).type == cx_type)
+                f *= seg_modifier(st, post, j).state[0] * seg_modifier(st, post, j).state[4];
         // Cx43: Vj-гейт (инактивация) — только для глиального коннексина (Cx36 почти без Vj-гейта).
         if (cx == 1) {
             float vj_abs = Vj < 0.0f ? -Vj : Vj;
@@ -107,6 +116,12 @@ BIOCORE_HOST_DEVICE static inline float gap_junction_g_eff(const Segment* pre, c
         g_gap_ps += density * f * gamma;
     }
     return g_gap_ps * 1e-3f * (1.0f - m_slow);  // пС → нС
+}
+
+// Host-обёртка (CPU-путь): читает глобальный SoA-буфер через g_soa.
+BIOCORE_HOST_DEVICE static inline float gap_junction_g_eff(const Segment* pre, const Segment* post,
+                                                           float m_slow, float Vj) {
+    return gap_junction_g_eff(&g_soa, pre, post, m_slow, Vj);
 }
 
 // Медленный Ca²⁺/CaM-гейт Cx36 (single-source): Hill n=2, τ=100ms.
@@ -193,6 +208,36 @@ BIOCORE_HOST_DEVICE static inline float gap_junction_cam_update(float m_slow,
 #define NP_SUBSTEPS  200
 
 // ═══════════════════════════════════════════════════════════════
+// Шаг 2.5 — электродиффузия (SINGLE SOURCE: diffusion_kernel.h host + GPU-порт).
+// Scharfetter-Gummel flux + внеклеточный φ_e (volume conductor) + bath-релаксация.
+// Вытесняет старую Fick-модель (NP_SUBSTEPS=200 выше — осталась только в kernels_cuda.cu).
+// ═══════════════════════════════════════════════════════════════
+
+#define SIGMA_E_FACTOR  3.612f   // F²/(RT)·1e3 → σ_e[пА/(мВ·мкм)] из Σ z²·D·c
+#define NP_JACOBI_ITER  50       // Якоби-итерации полу-неявного осевого V_m-уравнения
+#define D_BATH_UM       1.0f     // характерное расстояние до bath (мкм)
+#define PHI_E_ITER      50       // Якоби-итерации внеклеточного φ_e (граф сегментов)
+#define BATH_TAU_MS     1.0f     // время выравнивания с резервуаром (мс)
+#define INTRA_SUBSTEPS  5        // сабстеппинг внутриклеточной осевой связи
+#define EXTRA_SUBSTEPS  5        // сабстеппинг внеклеточной диффузии
+
+// Bath-релаксация extra_ions к физиологическому резервуару (CSF/кровь):
+// внеклетка = бесконечный резервуар [Na]=140 [K]=3 [Ca]=1.2 [Cl]=130 [Mg]=1 [A]=0 [H]=4e-5.
+BIOCORE_HOST_DEVICE static const float BATH_ION[ION_COUNT] = { 140.0f, 3.0f, 1.2f, 130.0f, 1.0f, 0.0f, 4.0e-5f };
+
+// Нижний пол концентрации ионов (мМ) — единый для CPU/GPU, согласован с diffusion bath.
+#define ION_MIN_CONC_MM  1e-9f
+
+// Бернулли B(x) = x/(e^x − 1) — Scharfetter-Gummel (устойчивая дискретизация Нернст-Планка).
+// Устойчива при больших |x|: B(+∞)→0, B(−∞)→−x. Small-x: B(x)≈1−x/2.
+BIOCORE_HOST_DEVICE static inline float sg_bernoulli(float x) {
+    if (x > -1e-3f && x < 1e-3f) return 1.0f - 0.5f * x;  // small-x: 1−x/2
+    if (x > 50.0f) return 0.0f;   // B(+∞)→0
+    if (x < -50.0f) return -x;    // B(−∞)→−x
+    return x / (exp(x) - 1.0f);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // SYNAPTIC WEIGHTS
 // ═══════════════════════════════════════════════════════════════
 
@@ -206,23 +251,41 @@ BIOCORE_HOST_DEVICE static inline float gap_junction_cam_update(float m_slow,
 
 // Вычислить геометрическую площадь мембраны (µm²)
 // Сфера: SOMA(1), PRESYNAPSE(3), POSTSYNAPSE(4). Цилиндр: всё остальное.
-BIOCORE_HOST_DEVICE static inline float segment_membrane_area(const Segment* s) {
+BIOCORE_HOST_DEVICE static inline double segment_membrane_area(const Segment* s) {
     return (s->segment_type == 1 || s->segment_type == 3 || s->segment_type == 4)
-        ? 4.0f * PI * s->radius * s->radius   // sphere (soma, bouton, spine head)
-        : 2.0f * PI * s->radius * s->length;  // cylinder (dendrite, axon, neck)
+        ? 4.0 * PI * s->radius * s->radius   // sphere (soma, bouton, spine head)
+        : 2.0 * PI * s->radius * s->length;  // cylinder (dendrite, axon, neck)
 }
 
 // Вычислить ёмкость мембраны (pF)
-BIOCORE_HOST_DEVICE static inline float segment_capacitance(const Segment* s) {
-    float area = segment_membrane_area(s);
-    float C_m = area * C_SPECIFIC_PF_PER_UM2;
+BIOCORE_HOST_DEVICE static inline double segment_capacitance(const Segment* s) {
+    double area = segment_membrane_area(s);
+    double C_m = area * C_SPECIFIC_PF_PER_UM2;
     if (C_m < C_M_MIN) C_m = C_M_MIN;
     for (uint8_t j = 0; j < s->modifier_count && j < 16; j++) {
-        if (s->modifiers[j].type == MOD_MYELIN) {
-            float gr = s->modifiers[j].state[0];
-            if (gr <= 0.0f || gr >= 1.0f) gr = 0.6f;  // default g-ratio (толстый миелин)
+        if (seg_modifier(s, j).type == MOD_MYELIN) {
+            double gr = seg_modifier(s, j).state[0];
+            if (gr <= 0.0 || gr >= 1.0) gr = 0.6;  // default g-ratio (толстый миелин)
             // число слоёв ∝ (1/g_ratio − 1), C_m ∝ 1/толщина → factor: 0.6→100, 0.8→37.5
-            float factor = 100.0f * (1.0f / gr - 1.0f) / (1.0f / 0.6f - 1.0f);
+            double factor = 100.0 * (1.0 / gr - 1.0) / (1.0 / 0.6 - 1.0);
+            C_m /= factor;
+            break;
+        }
+    }
+    return C_m;
+}
+
+// Device-вариант: миелин читается через SoA-аксессор (st->mods), не host-глобал g_mod_storage.
+// Используется ядром compute_diffusion (kernels_diffusion.sycl), где host-глобала нет.
+BIOCORE_HOST_DEVICE static inline double segment_capacitance(const SoAStorage* st, const Segment* s) {
+    double area = segment_membrane_area(s);
+    double C_m = area * C_SPECIFIC_PF_PER_UM2;
+    if (C_m < C_M_MIN) C_m = C_M_MIN;
+    for (uint8_t j = 0; j < s->modifier_count && j < 16; j++) {
+        if (seg_modifier(st, s, j).type == MOD_MYELIN) {
+            double gr = seg_modifier(st, s, j).state[0];
+            if (gr <= 0.0 || gr >= 1.0) gr = 0.6;
+            double factor = 100.0 * (1.0 / gr - 1.0) / (1.0 / 0.6 - 1.0);
             C_m /= factor;
             break;
         }
@@ -244,7 +307,39 @@ BIOCORE_HOST_DEVICE static inline uint8_t nt_type_from_receptor_type(uint8_t rt)
     if (rt == MOD_NT_RECEPTOR_5HT3)   return NT_SEROTONIN;
     if (rt == MOD_NT_RECEPTOR_NICOTINIC) return NT_ACETYLCHOLINE;
     if (rt == MOD_NT_RECEPTOR_D1 || rt == MOD_NT_RECEPTOR_D2) return NT_DOPAMINE;
+    // Нейропептидные GPCR-рецепторы (#153) → их пептидный NT
+    if (rt == MOD_NPFR) return NT_NPF;
+    if (rt == MOD_DMSR1 || rt == MOD_DMSR2) return NT_DMS;
+    if (rt == MOD_CRZR) return NT_CRZ;
+    if (rt == MOD_PK2R1 || rt == MOD_PK2R2) return NT_HUGIN_PK;
+    if (rt == MOD_CAPAR) return NT_CAPA1;
+    if (rt == MOD_DH44R1 || rt == MOD_DH44R2) return NT_DH44;
+    if (rt == MOD_DH31R) return NT_DH31;
+    // GC/RTK-нейропептидные рецепторы (#153)
+    if (rt == MOD_EHR) return NT_EH;
+    if (rt == MOD_ITPR) return NT_ITP;
+    if (rt == MOD_INR) return NT_DILP2;
+    if (rt == MOD_TORSO) return NT_PTTH;
     return NT_GLUTAMATE;
+}
+
+// DCV (dense-core vesicle) выброс нейропептидов (#153): синаптотагмин-7.
+// Syt7 — медленный Ca²⁺-сенсор (выше аффинность, асинхронный выброс) — в отличие от
+// Syt1 (быстрый, Hill n=4, Kd=10 µM). Выброс GRADED (доля пула за dt), НЕ вероятностный квант.
+// Возвращает число выброшенных везикул, уменьшая dcv_pool.
+BIOCORE_HOST_DEVICE static inline float dcv_release(float Ca_uM, float& dcv_pool, float dt) {
+    if (dcv_pool <= 0.0f) return 0.0f;
+    float ca2 = Ca_uM * Ca_uM;
+    float act = ca2 / (ca2 + DCV_SYT7_KD_UM * DCV_SYT7_KD_UM);  // Hill n=2, Kd=2 µM
+    float release = dcv_pool * act * (dt / DCV_SYT7_TAU_MS);     // доля пула за dt (τ=200 мс)
+    if (release > dcv_pool) release = dcv_pool;
+    dcv_pool -= release;
+    return release;
+}
+
+// Пептидергический синапс: пост-рецептор — нейропептидный GPCR/GC/RTK (#153, #163).
+BIOCORE_HOST_DEVICE static inline bool is_peptide_receptor_type(uint8_t t) {
+    return (t >= MOD_NPFR && t <= MOD_TORSO && t != MOD_CGMP_PKG);
 }
 
 // NaN-safe V_m clamp (единый для всех путей)

@@ -17,8 +17,8 @@ static double nb_msn_ampar_impl(Modifier* m, Segment* s, float dt) {
     // (mod_scale = M_AMPA2 из D2-модулятора на сегменте). Читает neurotransmitter[NT_GLUTAMATE].
     float M_AMPA2 = 1.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++) {
-        if (s->modifiers[j].type == MOD_NB_D2_MODULATOR) {
-            M_AMPA2 = s->modifiers[j].state[1];
+        if (seg_modifier(s, j).type == MOD_NB_D2_MODULATOR) {
+            M_AMPA2 = seg_modifier(s, j).state[1];
             if (M_AMPA2 < 0.0f) M_AMPA2 = 0.0f;
             break;
         }

@@ -37,6 +37,9 @@ add_library(biocore STATIC
     src/plugin_manager.cpp
     src/simulation_host.cpp
     src/consolidation.cpp
+    src/gene_registry.cpp
+    src/nt_registry.cpp
+    src/gene_builtin.cpp
     src/dispatch_generated.cpp
 )
 target_compile_options(biocore PRIVATE -O2 -Wall -fPIC)
@@ -71,6 +74,18 @@ add_custom_target(biocore_gcc ALL
             -o ${CMAKE_BINARY_DIR}/consolidation_gcc.o
     COMMAND g++ -std=c++17 -fPIC -O2 -Wall
             -I${CMAKE_SOURCE_DIR}/include
+            -c ${CMAKE_SOURCE_DIR}/src/gene_registry.cpp
+            -o ${CMAKE_BINARY_DIR}/gene_registry_gcc.o
+    COMMAND g++ -std=c++17 -fPIC -O2 -Wall
+            -I${CMAKE_SOURCE_DIR}/include
+            -c ${CMAKE_SOURCE_DIR}/src/nt_registry.cpp
+            -o ${CMAKE_BINARY_DIR}/nt_registry_gcc.o
+    COMMAND g++ -std=c++17 -fPIC -O2 -Wall
+            -I${CMAKE_SOURCE_DIR}/include
+            -c ${CMAKE_SOURCE_DIR}/src/gene_builtin.cpp
+            -o ${CMAKE_BINARY_DIR}/gene_builtin_gcc.o
+    COMMAND g++ -std=c++17 -fPIC -O2 -Wall
+            -I${CMAKE_SOURCE_DIR}/include
             -c ${CMAKE_SOURCE_DIR}/src/dispatch_generated.cpp
             -o ${CMAKE_BINARY_DIR}/dispatch_generated_gcc.o
     COMMAND ar rcs ${CMAKE_BINARY_DIR}/libbiocore_gcc.a
@@ -80,6 +95,9 @@ add_custom_target(biocore_gcc ALL
             ${CMAKE_BINARY_DIR}/plugin_manager_gcc.o
             ${CMAKE_BINARY_DIR}/simulation_host_gcc.o
             ${CMAKE_BINARY_DIR}/consolidation_gcc.o
+            ${CMAKE_BINARY_DIR}/gene_registry_gcc.o
+            ${CMAKE_BINARY_DIR}/nt_registry_gcc.o
+            ${CMAKE_BINARY_DIR}/gene_builtin_gcc.o
             ${CMAKE_BINARY_DIR}/dispatch_generated_gcc.o
     COMMENT "Building libbiocore_gcc.a with GCC (for Studio linking)"
 )
@@ -118,6 +136,9 @@ add_custom_target(biocore-daemon ALL
             ${CMAKE_BINARY_DIR}/plugin_manager_gcc.o
             ${CMAKE_BINARY_DIR}/simulation_host_gcc.o
             ${CMAKE_BINARY_DIR}/consolidation_gcc.o
+            ${CMAKE_BINARY_DIR}/gene_registry_gcc.o
+            ${CMAKE_BINARY_DIR}/nt_registry_gcc.o
+            ${CMAKE_BINARY_DIR}/gene_builtin_gcc.o
             ${CMAKE_BINARY_DIR}/dispatch_generated_gcc.o
             -o ${CMAKE_BINARY_DIR}/biocore-daemon
             -lpthread -ldl -rdynamic
@@ -273,10 +294,33 @@ add_executable(test_bion_loader_host tests/test_bion_loader_host.cpp)
 target_link_libraries(test_bion_loader_host biocore)
 target_compile_options(test_bion_loader_host PRIVATE -O2 -Wall)
 
+add_executable(test_dcv_release tests/test_dcv_release.cpp)
+target_link_libraries(test_dcv_release biocore)
+target_compile_options(test_dcv_release PRIVATE -O2 -Wall)
+
+add_executable(test_neuropeptide_gpcr tests/test_neuropeptide_gpcr.cpp)
+target_link_libraries(test_neuropeptide_gpcr biocore)
+target_compile_options(test_neuropeptide_gpcr PRIVATE -O2 -Wall)
+
 add_executable(test_consolidation tests/test_consolidation.cpp)
 target_link_libraries(test_consolidation biocore)
 target_compile_options(test_consolidation PRIVATE -O2 -Wall)
 add_test(NAME test_consolidation COMMAND test_consolidation)
+
+add_executable(test_gene_registration tests/test_gene_registration.cpp)
+target_link_libraries(test_gene_registration biocore)
+target_compile_options(test_gene_registration PRIVATE -O2 -Wall)
+add_test(NAME test_gene_registration COMMAND test_gene_registration)
+
+add_executable(test_growth_cone tests/test_growth_cone.cpp)
+target_link_libraries(test_growth_cone biocore)
+target_compile_options(test_growth_cone PRIVATE -O2 -Wall)
+add_test(NAME test_growth_cone COMMAND test_growth_cone)
+
+add_executable(test_topology tests/test_topology.cpp)
+target_link_libraries(test_topology biocore)
+target_compile_options(test_topology PRIVATE -O2 -Wall)
+add_test(NAME test_topology COMMAND test_topology)
 
 add_executable(test_all_modifiers tests/test_all_modifiers.cpp)
 target_link_libraries(test_all_modifiers biocore)
@@ -308,6 +352,7 @@ add_executable(test_daemon_dual_gpu tests/test_daemon_dual_gpu.cpp
     src/daemon_server.cpp src/daemon_config.cpp src/daemon_state.cpp
     src/simulation_host.cpp src/bion_loader_host.cpp src/plugin_manager.cpp
     src/hh_biological.cpp src/receptors_biological.cpp src/consolidation.cpp
+    src/gene_registry.cpp src/gene_builtin.cpp src/nt_registry.cpp
     src/dispatch_generated.cpp)
 target_include_directories(test_daemon_dual_gpu PRIVATE
     ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src
@@ -322,39 +367,16 @@ add_executable(test_gpu_no_crash tests/test_gpu_no_crash.cpp)
 target_link_libraries(test_gpu_no_crash dl)
 target_compile_options(test_gpu_no_crash PRIVATE -O2 -Wall)
 
-# CUDA parity test — GCC only, dlopen libbiocore_gpu_backend_cuda.so
-add_executable(test_cpu_gpu_parity_cuda tests/test_cpu_gpu_parity_cuda.cpp)
-target_link_libraries(test_cpu_gpu_parity_cuda biocore dl)
-target_compile_options(test_cpu_gpu_parity_cuda PRIVATE -O2 -Wall)
-add_test(NAME test_cpu_gpu_parity_cuda COMMAND test_cpu_gpu_parity_cuda)
-
-# CUDA integration test
-add_executable(test_cuda_integration tests/test_cuda_integration.cpp)
-target_link_libraries(test_cuda_integration biocore dl)
-target_compile_options(test_cuda_integration PRIVATE -O2 -Wall)
-add_test(NAME test_cuda_integration COMMAND test_cuda_integration)
-
-# CUDA performance, security, chaos tests
-add_executable(test_cuda_performance tests/test_cuda_performance.cpp)
-target_link_libraries(test_cuda_performance biocore dl)
-target_compile_options(test_cuda_performance PRIVATE -O2 -Wall)
-add_test(NAME test_cuda_performance COMMAND test_cuda_performance)
-
 # All-modifier parity test — все 121 тип на CPU + GPU
 add_executable(test_all_modifiers_parity tests/test_all_modifiers_parity.cpp)
 target_link_libraries(test_all_modifiers_parity biocore dl)
 target_compile_options(test_all_modifiers_parity PRIVATE -O2 -Wall)
 add_test(NAME test_all_modifiers_parity COMMAND test_all_modifiers_parity)
 
-add_executable(test_cuda_security tests/test_cuda_security.cpp)
-target_link_libraries(test_cuda_security dl)
-target_compile_options(test_cuda_security PRIVATE -O2 -Wall)
-add_test(NAME test_cuda_security COMMAND test_cuda_security)
-
-add_executable(test_cuda_chaos tests/test_cuda_chaos.cpp)
-target_link_libraries(test_cuda_chaos dl)
-target_compile_options(test_cuda_chaos PRIVATE -O2 -Wall)
-add_test(NAME test_cuda_chaos COMMAND test_cuda_chaos)
+add_executable(test_nt_registry tests/test_nt_registry.cpp)
+target_link_libraries(test_nt_registry biocore)
+target_compile_options(test_nt_registry PRIVATE -O2 -Wall)
+add_test(NAME test_nt_registry COMMAND test_nt_registry)
 
 # Regression tests for all BUG fixes (#1-#8)
 # Step-by-step parity tests (diffusion, plasticity, GPU_ALL)
@@ -380,11 +402,6 @@ add_executable(test_gpu_all_longevity tests/test_gpu_all_longevity.cpp)
 target_link_libraries(test_gpu_all_longevity biocore dl)
 target_compile_options(test_gpu_all_longevity PRIVATE -O2 -Wall -pthread)
 add_test(NAME test_gpu_all_longevity COMMAND test_gpu_all_longevity)
-
-add_executable(test_cuda_regression_fixes tests/test_cuda_regression_fixes.cpp)
-target_link_libraries(test_cuda_regression_fixes biocore dl)
-target_compile_options(test_cuda_regression_fixes PRIVATE -O2 -Wall)
-add_test(NAME test_cuda_regression_fixes COMMAND test_cuda_regression_fixes)
 
 add_executable(test_v3v4_migration tests/test_v3v4_migration.cpp)
 target_link_libraries(test_v3v4_migration biocore)
@@ -584,24 +601,50 @@ set_tests_properties(test_cpg_parity PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
-add_executable(test_cpg_alternation tests/test_cpg_alternation.cpp)
+# GPU-паритет полного коннектома личинки: загружает .bion (env CONNECTOME_BION),
+# 50 тиков CPU vs GPU. .bion генерируется Studio-стороной (gen_connectome).
+add_executable(test_connectome_gpu_parity tests/test_connectome_gpu_parity.cpp)
+target_link_libraries(test_connectome_gpu_parity biocore dl)
+target_compile_options(test_connectome_gpu_parity PRIVATE -O2 -Wall)
+add_test(NAME test_connectome_gpu_parity COMMAND test_connectome_gpu_parity)
+set_tests_properties(test_connectome_gpu_parity PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 300 SKIP_RETURN_CODE 77
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# Динамика полного коннектома: стимул NOMPC → сенсоры → коннектом → МН.
+add_executable(test_connectome_dynamics tests/test_connectome_dynamics.cpp)
+target_link_libraries(test_connectome_dynamics biocore dl)
+target_compile_options(test_connectome_dynamics PRIVATE -O2 -Wall)
+add_test(NAME test_connectome_dynamics COMMAND test_connectome_dynamics)
+set_tests_properties(test_connectome_dynamics PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 300 SKIP_RETURN_CODE 77
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
+# .bion-фикстуры для test_cpg_parity (сгенерированы генератором сети в Studio).
+# Core не строит конкретные сети — загружает готовый .bion.
+configure_file(${CMAKE_SOURCE_DIR}/tests/data/cpg_1_nokick.bion ${CMAKE_BINARY_DIR}/data/cpg_1_nokick.bion COPYONLY)
+configure_file(${CMAKE_SOURCE_DIR}/tests/data/cpg_1_kick.bion ${CMAKE_BINARY_DIR}/data/cpg_1_kick.bion COPYONLY)
+configure_file(${CMAKE_SOURCE_DIR}/tests/data/cpg_2_nokick.bion ${CMAKE_BINARY_DIR}/data/cpg_2_nokick.bion COPYONLY)
 
 add_executable(test_cpg_tuning tests/test_cpg_tuning.cpp)
 target_link_libraries(test_cpg_tuning biocore dl)
 target_compile_options(test_cpg_tuning PRIVATE -O2 -Wall)
 add_test(NAME test_cpg_tuning COMMAND test_cpg_tuning)
 set_tests_properties(test_cpg_tuning PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 600
+    RUN_SERIAL TRUE TIMEOUT 1800
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
-target_link_libraries(test_cpg_alternation biocore dl)
-target_compile_options(test_cpg_alternation PRIVATE -O2 -Wall)
-add_test(NAME test_cpg_alternation COMMAND test_cpg_alternation)
-set_tests_properties(test_cpg_alternation PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120 SKIP_RETURN_CODE 77
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+# GPU-тесты (dlopen libbiocore_gpu_backend.so): последовательно (RUN_SERIAL),
+# иначе под `ctest -j N` контенция за одну V100 → CUDA:700/abort.
+set_tests_properties(
+    test_all_modifiers_parity test_step_parity test_din_parity
+    test_nan_guards test_gpu_all_longevity test_plugin_fallback_parity
+    test_gpu_backend test_gpu_dual_abi test_gpu_no_crash
+    test_glial_parity test_gpu_all_slots
+    PROPERTIES RUN_SERIAL TRUE
 )
-
 add_executable(test_ghk_reference tests/test_ghk_reference.cpp)
 target_link_libraries(test_ghk_reference biocore dl)
 target_compile_options(test_ghk_reference PRIVATE -O2 -Wall)
@@ -647,15 +690,6 @@ set_tests_properties(test_nav12dev PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
-add_executable(test_dlc_axon_conduction tests/test_dlc_axon_conduction.cpp)
-target_link_libraries(test_dlc_axon_conduction biocore dl)
-target_compile_options(test_dlc_axon_conduction PRIVATE -O2 -Wall)
-add_test(NAME test_dlc_axon_conduction COMMAND test_dlc_axon_conduction)
-set_tests_properties(test_dlc_axon_conduction PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
 add_executable(test_channel_erev tests/test_channel_erev.cpp)
 target_link_libraries(test_channel_erev biocore dl)
 target_compile_options(test_channel_erev PRIVATE -O2 -Wall)
@@ -671,114 +705,6 @@ target_compile_options(test_receptor_desens PRIVATE -O2 -Wall)
 add_test(NAME test_receptor_desens COMMAND test_receptor_desens)
 set_tests_properties(test_receptor_desens PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 60
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_din_single_cell tests/test_din_single_cell.cpp)
-target_link_libraries(test_din_single_cell biocore dl)
-target_compile_options(test_din_single_cell PRIVATE -O2 -Wall)
-add_test(NAME test_din_single_cell COMMAND test_din_single_cell)
-set_tests_properties(test_din_single_cell PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_cin_single_cell tests/test_cin_single_cell.cpp)
-target_link_libraries(test_cin_single_cell biocore dl)
-target_compile_options(test_cin_single_cell PRIVATE -O2 -Wall)
-add_test(NAME test_cin_single_cell COMMAND test_cin_single_cell)
-set_tests_properties(test_cin_single_cell PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_din_balance tests/test_din_balance.cpp)
-target_link_libraries(test_din_balance biocore dl)
-target_compile_options(test_din_balance PRIVATE -O2 -Wall)
-add_test(NAME test_din_balance COMMAND test_din_balance)
-set_tests_properties(test_din_balance PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_cpg_rb_kickstart tests/test_cpg_rb_kickstart.cpp)
-target_link_libraries(test_cpg_rb_kickstart biocore dl)
-target_compile_options(test_cpg_rb_kickstart PRIVATE -O2 -Wall)
-add_test(NAME test_cpg_rb_kickstart COMMAND test_cpg_rb_kickstart)
-set_tests_properties(test_cpg_rb_kickstart PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_rb_balance tests/test_rb_balance.cpp)
-target_link_libraries(test_rb_balance biocore dl)
-target_compile_options(test_rb_balance PRIVATE -O2 -Wall)
-add_test(NAME test_rb_balance COMMAND test_rb_balance)
-set_tests_properties(test_rb_balance PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_d2c_synapse tests/test_d2c_synapse.cpp)
-target_link_libraries(test_d2c_synapse biocore dl)
-target_compile_options(test_d2c_synapse PRIVATE -O2 -Wall)
-add_test(NAME test_d2c_synapse COMMAND test_d2c_synapse)
-set_tests_properties(test_d2c_synapse PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_c2d_synapse tests/test_c2d_synapse.cpp)
-target_link_libraries(test_c2d_synapse biocore dl)
-target_compile_options(test_c2d_synapse PRIVATE -O2 -Wall)
-add_test(NAME test_c2d_synapse COMMAND test_c2d_synapse)
-set_tests_properties(test_c2d_synapse PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_cpg2_debug tests/test_cpg2_debug.cpp)
-target_link_libraries(test_cpg2_debug biocore dl)
-target_compile_options(test_cpg2_debug PRIVATE -O2 -Wall)
-add_test(NAME test_cpg2_debug COMMAND test_cpg2_debug)
-set_tests_properties(test_cpg2_debug PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 300
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_glia_nan tests/test_glia_nan.cpp)
-target_link_libraries(test_glia_nan biocore dl)
-target_compile_options(test_glia_nan PRIVATE -O2 -Wall)
-add_test(NAME test_glia_nan COMMAND test_glia_nan)
-set_tests_properties(test_glia_nan PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_glia_nan2 tests/test_glia_nan2.cpp)
-target_link_libraries(test_glia_nan2 biocore dl)
-target_compile_options(test_glia_nan2 PRIVATE -O2 -Wall)
-add_test(NAME test_glia_nan2 COMMAND test_glia_nan2)
-set_tests_properties(test_glia_nan2 PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_syn_nan tests/test_syn_nan.cpp)
-target_link_libraries(test_syn_nan biocore dl)
-target_compile_options(test_syn_nan PRIVATE -O2 -Wall)
-add_test(NAME test_syn_nan COMMAND test_syn_nan)
-set_tests_properties(test_syn_nan PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_ng_nan tests/test_ng_nan.cpp)
-target_link_libraries(test_ng_nan biocore dl)
-target_compile_options(test_ng_nan PRIVATE -O2 -Wall)
-add_test(NAME test_ng_nan COMMAND test_ng_nan)
-set_tests_properties(test_ng_nan PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
@@ -805,46 +731,6 @@ target_link_libraries(test_bouton_attenuation biocore dl)
 target_compile_options(test_bouton_attenuation PRIVATE -O2 -Wall)
 add_test(NAME test_bouton_attenuation COMMAND test_bouton_attenuation)
 set_tests_properties(test_bouton_attenuation PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_cpg_chain_debug tests/test_cpg_chain_debug.cpp)
-target_link_libraries(test_cpg_chain_debug biocore dl)
-target_compile_options(test_cpg_chain_debug PRIVATE -O2 -Wall)
-
-add_executable(test_din_oscillation tests/test_din_oscillation.cpp)
-target_link_libraries(test_din_oscillation biocore dl)
-target_compile_options(test_din_oscillation PRIVATE -O2 -Wall)
-add_test(NAME test_din_oscillation COMMAND test_din_oscillation)
-set_tests_properties(test_din_oscillation PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_din_ablation tests/test_din_ablation.cpp)
-target_link_libraries(test_din_ablation biocore dl)
-target_compile_options(test_din_ablation PRIVATE -O2 -Wall)
-add_test(NAME test_din_ablation COMMAND test_din_ablation)
-set_tests_properties(test_din_ablation PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_ion_conservation tests/test_ion_conservation.cpp)
-target_link_libraries(test_ion_conservation biocore dl)
-target_compile_options(test_ion_conservation PRIVATE -O2 -Wall)
-add_test(NAME test_ion_conservation COMMAND test_ion_conservation)
-set_tests_properties(test_ion_conservation PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 120
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
-
-add_executable(test_cpg_spikecount tests/test_cpg_spikecount.cpp)
-target_link_libraries(test_cpg_spikecount biocore dl)
-target_compile_options(test_cpg_spikecount PRIVATE -O2 -Wall)
-add_test(NAME test_cpg_spikecount COMMAND test_cpg_spikecount)
-set_tests_properties(test_cpg_spikecount PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 120
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
@@ -1495,52 +1381,25 @@ set_tests_properties(test_daemon_session_isolation PROPERTIES
     RUN_SERIAL TRUE    # потоки внутри теста, нельзя параллелить
     TIMEOUT 30)
 
-# ==================== DUAL SYCL DETECTION ====================
-# Intel oneAPI (icpx/dpcpp) для Intel GPU.
-# NVIDIA GPU — через native CUDA (nvcc), см. секцию ниже.
-find_program(ICPX_COMPILER icpx PATHS /opt/intel/oneapi/compiler/latest/bin)
-find_program(DPCPP_COMPILER dpcpp PATHS /opt/intel/oneapi/compiler/latest/bin)
+# ==================== SYCL DETECTION: AdaptiveCpp (generic SSCP) ====================
+# Единый SYCL-компилятор: Intel GPU (OpenCL/Level Zero) + NVIDIA (CUDA) + CPU (OpenMP).
+# acpp самодостаточен (в отличие от icpx — не требует setvars.sh), поэтому try_compile
+# не нужен: find_program достаточно.
+find_program(ACPP_COMPILER acpp)
 
-set(SYCL_BACKENDS "")  # список строк: "intel"
-
-if(ICPX_COMPILER)
-    message(STATUS "SYCL: Intel oneAPI (icpx) found at ${ICPX_COMPILER}")
-    list(APPEND SYCL_BACKENDS "intel")
-elseif(DPCPP_COMPILER)
-    message(STATUS "SYCL: Intel DPC++ (dpcpp) found at ${DPCPP_COMPILER}")
-    list(APPEND SYCL_BACKENDS "intel")
-    set(ICPX_COMPILER ${DPCPP_COMPILER})  # унифицируем переменную
-endif()
-
-if(SYCL_BACKENDS)
-    # Проверка что SYCL-заголовки доступны (а не только бинарник icpx)
-    # try_compile ловит случай когда icpx есть но setvars.sh не загружен
-    try_compile(ICPX_COMPILES
-        ${CMAKE_BINARY_DIR}/sycl_check
-        SOURCES ${CMAKE_SOURCE_DIR}/cmake/sycl_check.cpp
-        CMAKE_FLAGS
-            "-DCMAKE_CXX_COMPILER=${ICPX_COMPILER}"
-            "-DCMAKE_CXX_FLAGS=-fsycl"
-        OUTPUT_VARIABLE ICPX_TRY_OUTPUT
-    )
-    if(ICPX_COMPILES)
-        set(SYCL_FOUND TRUE)
-        message(STATUS "SYCL: Intel compiler + headers confirmed")
-    else()
-        set(SYCL_BACKENDS "")
-        set(SYCL_FOUND FALSE)
-        message(STATUS "SYCL: icpx found but sycl/sycl.hpp not available — skipping GPU targets")
-        message(STATUS "SYCL: (source /opt/intel/oneapi/setvars.sh before cmake)")
-    endif()
+if(ACPP_COMPILER)
+    set(SYCL_FOUND TRUE)
+    message(STATUS "SYCL: AdaptiveCpp found at ${ACPP_COMPILER}")
 else()
-    message(STATUS "SYCL: No Intel compilers found — CPU-only tests")
     set(SYCL_FOUND FALSE)
+    message(STATUS "SYCL: AdaptiveCpp (acpp) not found — CPU-only tests")
 endif()
 
 # ==================== .sycl → CXX ====================
 set(KERNEL_SOURCES
     kernels/kernels_part1.sycl
     kernels/kernels_part2.sycl
+    kernels/kernels_diffusion.sycl
 )
 set_source_files_properties(${KERNEL_SOURCES} PROPERTIES LANGUAGE CXX)
 
@@ -1548,6 +1407,8 @@ set_source_files_properties(${KERNEL_SOURCES} PROPERTIES LANGUAGE CXX)
 set(GPU_BACKEND_SOURCES
     src/gpu_backend.cpp
     src/simulation.cpp src/simulation_host.cpp src/consolidation.cpp
+    src/gene_registry.cpp src/gene_builtin.cpp
+    src/nt_registry.cpp
     src/bion_loader.cpp src/bion_loader_host.cpp
     src/hh_biological.cpp src/receptors_biological.cpp
     src/plugin_manager.cpp src/dispatch_generated.cpp
@@ -1562,177 +1423,30 @@ file(GLOB GPU_BACKEND_HEADERS
     ${CMAKE_SOURCE_DIR}/plugins/builtin/*.h
 )
 
-# ==================== GPU BACKEND: Intel oneAPI (icpx) ====================
-if(ICPX_COMPILER)
-    set(INTEL_OBJS "")
-    foreach(SRC ${GPU_BACKEND_SOURCES})
-        get_filename_component(SRC_NAME ${SRC} NAME_WE)
-        set(OBJ "${CMAKE_BINARY_DIR}/${SRC_NAME}_intel.o")
-        add_custom_command(
-            OUTPUT ${OBJ}
-            COMMAND ${ICPX_COMPILER} -std=c++17 -fPIC -O2 -Wall -fsycl -fp-model=strict
-                    ${GPU_BACKEND_INCLUDES} -x c++
-                    -c ${CMAKE_SOURCE_DIR}/${SRC} -o ${OBJ}
-            DEPENDS ${CMAKE_SOURCE_DIR}/${SRC} ${GPU_BACKEND_HEADERS}
-            COMMENT "icpx: ${SRC_NAME}"
-        )
-        list(APPEND INTEL_OBJS ${OBJ})
-    endforeach()
-    add_custom_target(biocore_gpu_backend_intel ALL
-        COMMAND ${ICPX_COMPILER} -fPIC -shared -fsycl ${INTEL_OBJS}
-                -o ${CMAKE_BINARY_DIR}/libbiocore_gpu_backend_intel.so
-        DEPENDS ${INTEL_OBJS}
-        COMMENT "Linking libbiocore_gpu_backend_intel.so"
+# ==================== GPU BACKEND: AdaptiveCpp (один .so, generic SSCP) ============
+# Единый .so: acpp компилирует bio-ядро + все ядра, generic SSCP JIT в рантайме выбирает
+# PTX (NVIDIA) / SPIR-V (Intel OpenCL). Заменяет дуал-тулчейн icpx (Intel) + nvcc (CUDA).
+if(ACPP_COMPILER AND SYCL_FOUND)
+    add_custom_command(
+        OUTPUT ${CMAKE_BINARY_DIR}/libbiocore_gpu_backend.so
+        COMMAND ${ACPP_COMPILER} -std=c++17 -fPIC -O2 -shared --acpp-targets=generic -ffp-contract=off
+                ${GPU_BACKEND_INCLUDES} -x c++
+                ${GPU_BACKEND_SOURCES}
+                -o ${CMAKE_BINARY_DIR}/libbiocore_gpu_backend.so
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        DEPENDS ${GPU_BACKEND_SOURCES} ${GPU_BACKEND_HEADERS}
+        COMMENT "acpp: building libbiocore_gpu_backend.so (generic SSCP)"
+        VERBATIM
     )
-    set_target_properties(biocore_gpu_backend_intel PROPERTIES FOLDER "gpu")
+    add_custom_target(biocore_gpu_backend ALL
+        DEPENDS ${CMAKE_BINARY_DIR}/libbiocore_gpu_backend.so)
+    set_target_properties(biocore_gpu_backend PROPERTIES FOLDER "gpu")
 endif()
 
-# ==================== GPU BACKEND: Native CUDA (nvcc) ====================
-# Прямая компиляция через nvcc для NVIDIA GPU.
-find_program(NVCC_COMPILER nvcc)
-if(NVCC_COMPILER)
-    message(STATUS "CUDA: nvcc found at ${NVCC_COMPILER}")
+# ==================== FPGA (Vitis HLS) ====================
+# FPGA-трансляция — ОТДЕЛЬНЫЙ HLS-поток (Vitis HLS / oneAPI FPGA), НЕ через AdaptiveCpp.
+# AdaptiveCpp не имеет FPGA-бэкенда; HLS-синтез идёт из C++-ядра отдельным тулчейном.
 
-    # Общие флаги для всех исходников
-    set(NVCC_FLAGS -std=c++17 -arch=sm_75 -rdc=true)
-    set(NVCC_INCLUDES -I${CMAKE_SOURCE_DIR}/include -I${CMAKE_SOURCE_DIR}/plugins/builtin)
-
-    set(CUDA_OBJ_DIR ${CMAKE_BINARY_DIR}/cuda_objs)
-    file(MAKE_DIRECTORY ${CUDA_OBJ_DIR})
-
-    # Компиляция hh_biological.cpp → hh_bio.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/hh_bio.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/src/hh_biological.cpp
-                -o ${CUDA_OBJ_DIR}/hh_bio.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/src/hh_biological.cpp ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling hh_biological.cpp"
-    )
-
-    # Компиляция receptors_biological.cpp → rec_bio.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/rec_bio.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/src/receptors_biological.cpp
-                -o ${CUDA_OBJ_DIR}/rec_bio.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/src/receptors_biological.cpp ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling receptors_biological.cpp"
-    )
-
-    # Компиляция dispatch_generated.cpp → dispatch.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/dispatch.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/src/dispatch_generated.cpp
-                -o ${CUDA_OBJ_DIR}/dispatch.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/src/dispatch_generated.cpp ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling dispatch_generated.cpp"
-    )
-
-    # Компиляция bion_loader.cpp → bion_loader.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/bion_loader.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/src/bion_loader.cpp
-                -o ${CUDA_OBJ_DIR}/bion_loader.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/src/bion_loader.cpp ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling bion_loader.cpp"
-    )
-
-    # Компиляция kernels_cuda.cu → kernels.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/kernels.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/kernels/kernels_cuda.cu
-                -o ${CUDA_OBJ_DIR}/kernels.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/kernels/kernels_cuda.cu ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling kernels_cuda.cu"
-    )
-
-    # Компиляция gpu_backend_cuda.cu → backend.o
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/backend.o
-        COMMAND ${NVCC_COMPILER} ${NVCC_FLAGS} -Xcompiler -fPIC,-O2,-Wall
-                ${NVCC_INCLUDES} -x cu -c
-                ${CMAKE_SOURCE_DIR}/src/gpu_backend_cuda.cu
-                -o ${CUDA_OBJ_DIR}/backend.o
-        DEPENDS ${CMAKE_SOURCE_DIR}/src/gpu_backend_cuda.cu ${GPU_BACKEND_HEADERS}
-        COMMENT "nvcc: compiling gpu_backend_cuda.cu"
-    )
-
-    # Device-линковка + shared library
-    set(CUDA_ALL_OBJS
-        ${CUDA_OBJ_DIR}/hh_bio.o
-        ${CUDA_OBJ_DIR}/rec_bio.o
-        ${CUDA_OBJ_DIR}/dispatch.o
-        ${CUDA_OBJ_DIR}/bion_loader.o
-        ${CUDA_OBJ_DIR}/kernels.o
-        ${CUDA_OBJ_DIR}/backend.o
-    )
-
-    # Промежуточный device-linked объект
-    add_custom_command(
-        OUTPUT ${CUDA_OBJ_DIR}/device_link.o
-        COMMAND ${NVCC_COMPILER} -arch=sm_75 -rdc=true -dlink
-                -Xcompiler -fPIC
-                ${CUDA_ALL_OBJS}
-                -o ${CUDA_OBJ_DIR}/device_link.o
-        DEPENDS ${CUDA_ALL_OBJS}
-        COMMENT "nvcc: device linking"
-    )
-
-    # Финальная сборка .so
-    add_custom_target(biocore_gpu_backend_cuda_native ALL
-        COMMAND ${NVCC_COMPILER} -shared -arch=sm_75
-                -Xcompiler -fPIC
-                ${CUDA_ALL_OBJS} ${CUDA_OBJ_DIR}/device_link.o
-                -o ${CMAKE_BINARY_DIR}/libbiocore_gpu_backend_cuda.so
-                -lcudart
-        DEPENDS ${CUDA_ALL_OBJS} ${CUDA_OBJ_DIR}/device_link.o
-        COMMENT "Building libbiocore_gpu_backend_cuda.so (nvcc native)"
-    )
-    set_target_properties(biocore_gpu_backend_cuda_native PROPERTIES FOLDER "gpu")
-    message(STATUS "CUDA: native backend enabled (sm_75, nvcc)")
-else()
-    message(STATUS "CUDA: nvcc not found — native CUDA backend disabled")
-endif()
-
-# ==================== SYCL STATIC LIB + TESTS (Intel only) ====================
-# biocore_sycl нужен для test_gpu, test_cpu_gpu_parity и test_bion (SYCL-версия).
-# Эти тесты собираются только icpx — NVIDIA тестируется через CUDA native backend (ядра требуют отладки).
-if(SYCL_FOUND)
-    add_library(biocore_sycl STATIC
-        src/simulation.cpp
-        src/simulation_host.cpp
-        src/consolidation.cpp
-        src/bion_loader.cpp
-        src/bion_loader_host.cpp
-        src/hh_biological.cpp
-        src/receptors_biological.cpp
-        src/plugin_manager.cpp
-        src/dispatch_generated.cpp
-        ${KERNEL_SOURCES}
-    )
-    target_compile_options(biocore_sycl PRIVATE -O2 -Wall)
-
-    add_executable(test_bion tests/test_bion.cpp)
-    target_compile_options(test_bion PRIVATE -O2 -Wall)
-    target_link_libraries(test_bion biocore_sycl)
-    add_test(NAME test_bion COMMAND test_bion)
-
-    add_executable(test_gpu tests/test_gpu.cpp)
-    target_link_libraries(test_gpu biocore_sycl)
-    target_compile_options(test_gpu PRIVATE -O2 -Wall)
-    add_test(NAME test_gpu COMMAND test_gpu)
-
-    add_executable(test_cpu_gpu_parity tests/test_cpu_gpu_parity.cpp)
-    target_link_libraries(test_cpu_gpu_parity biocore_sycl)
-    target_compile_options(test_cpu_gpu_parity PRIVATE -O2 -Wall)
-    add_test(NAME test_cpu_gpu_parity COMMAND test_cpu_gpu_parity)
-endif()
+# ==================== SYCL-директ тесты удалены (legacy icpx-путь) ====================
+# biocore_sycl/test_gpu/test_cpu_gpu_parity (SYCL-версия) компилировались icpx (не acpp).
+# Заменены на libbiocore_gpu_backend.so (acpp generic SSCP) + dlopen-путь.

@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "kernel_dispatch.h"
 #include "plugin_manager.h"
@@ -43,18 +44,18 @@ int main() {
     mod.state[7] = 4.0f * PI * seg.radius * seg.radius;
 
     auto test_one = [&](const char* label, uint8_t type, float density,
-                        double (*direct_fn)(Modifier*, Segment*, float)) {
+                        ModifierFuncCtx direct_fn) {
         mod.type = type;
         mod.density = density;
 
-        double direct = direct_fn(&mod, &seg, 0.1f);
+        double direct = direct_fn(&mod, &seg, 0.1f, &g_soa);
 
         ModifierFunc saved = modifier_current_table[type];
         modifier_current_table[type] = nullptr;
-        double via_dispatch_fb = dispatch_modifier_current(0, type, &mod, &seg, 0.1f);
+        double via_dispatch_fb = dispatch_modifier_current(type, &mod, &seg, 0.1f, &g_soa);
         modifier_current_table[type] = saved;
 
-        double via_dispatch_pl = dispatch_modifier_current(0, type, &mod, &seg, 0.1f);
+        double via_dispatch_pl = dispatch_modifier_current(type, &mod, &seg, 0.1f, &g_soa);
 
         printf("%-20s: direct=%+.6f  fb=%+.6f  plugin=%+.6f",
                label, direct, via_dispatch_fb, via_dispatch_pl);

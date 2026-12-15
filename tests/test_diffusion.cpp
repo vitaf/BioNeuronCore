@@ -7,6 +7,8 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
+#include "nt_registry.h"
 #include <cstring>
 #include <cmath>
 
@@ -21,6 +23,7 @@ extern "C" void core_run_tick(Segment* segments, uint32_t num_segments,
                    LigandInjection* lig_inj, uint32_t* lig_inj_count, MechanoStimulus* mechano, uint32_t* mechano_count);
 
 static void make_seg_pair(Segment& a, Segment& b) {
+    nt_registry_init();  // g_nt_storage (SoA NT) — иначе seg_neuro_nt/seg_intra_nt разыменуют nullptr
     memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
     a.id = 1; a.length = 100.0f; a.radius = 10.0f;
     a.V_m = -65.0f;
@@ -40,6 +43,7 @@ static void make_seg_pair(Segment& a, Segment& b) {
 }
 
 static void make_small_seg_pair(Segment& a, Segment& b) {
+    nt_registry_init();
     memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
     a.id = 1; a.length = 10.0f; a.radius = 1.0f;
     a.V_m = -65.0f;
@@ -160,6 +164,7 @@ TEST_CASE("Diffusion: no connection → no flow", "[diffusion]") {
 }
 
 TEST_CASE("Diffusion: zero gradient → no change", "[diffusion]") {
+    nt_registry_init();
     Segment segs[2];
     memset(&segs[0], 0, sizeof(segs[0])); memset(&segs[1], 0, sizeof(segs[1]));
     segs[0].id = 1; segs[0].length = 100.0f; segs[0].radius = 10.0f;

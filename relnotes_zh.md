@@ -58,7 +58,7 @@
 - **Nucleus**：偏移注释已更新（GENE_COUNT 36→46），opaque API 中的 core_nucleus_size()。
 - **myelin_modulator**：记录为 by-design（通过 segment_has_myelin() 分派产生效果）。
 - **GPU consolidation**：为 GPU 后端启用（USM 可从 CPU 访问）。
-- **docs**：README/CLAUDE/relnotes 已更新（BION v9、MOD_TYPE_COUNT=124、测试 55/55）。
+- **docs**：README/DOC/relnotes 已更新（BION v9、MOD_TYPE_COUNT=124、测试 55/55）。
 
 ## v0.19.8 — BION v9（IntraConnection 16B）+ MOD_KV_DELAYED_RECTIFIER
 **日期：** 2026 年 7 月 9 日
@@ -87,7 +87,7 @@
 **日期：** 2026 年 7 月 1 日
 - **CUDA 双遍扩散修复**：`kernel_diffusion` 拆分为 `kernel_diffusion_compute` + `kernel_diffusion_apply` — 消除 extra_ions 上的 atomicAdd 竞争条件。CPU-GPU 一致性：221 个断言，delta=0.29mV
 - **CPG 配置**：K2P=0.06、PUMP=0.40、NAK_HH=0.8、SK_CIN=1.8、GLY_TAU=80ms — 针对 V_rest ~-67mV 校准
-- **Agent Skills**：CLAUDE.md 中的 DDD 方法论 + 调试分诊（5 个阶段）+ 规划工作流
+- **Agent Skills**：DOC.md 中的 DDD 方法论 + 调试分诊（5 个阶段）+ 规划工作流
 - **--gpu-device 标志**：daemon 在 batch 模式下接受 GPU 设备索引
 - **GPU 设备标志**：`BIOCORE_GPU_DEVICE` 环境变量 + `--gpu-device N` 用于选择 GPU
 
@@ -214,7 +214,7 @@
 
 - **bion_loader_host.cpp：** 添加错误码 BION_ERR_FILE_READ (-11)，全部 8 处 fread 调用均包裹返回检查。
 - **bion_format.h：** `bion_version_string()` 已修复 — 返回 "6"（而非 "5"）。
-- **文档：** CLAUDE.md/README.md — BION v4/v5→v6、MAX=4→6。
+- **文档：** DOC.md/README.md — BION v4/v5→v6、MAX=4→6。
 - **测试：** 更新常量（sizeof(Nucleus)=332、BION_VERSION=6、MOD_TYPE_COUNT=121）。Core：18/18 测试。
 
 ## v0.16.6 — 电感受 + 磁感受（TODO 3：第 3+4 部分）

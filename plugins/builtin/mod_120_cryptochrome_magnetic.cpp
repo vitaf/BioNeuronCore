@@ -33,11 +33,11 @@ static double cryptochrome_magnetic_current_impl(Modifier* m, Segment* s, float 
 
     // Модуляция: найти MOD_LIGHT_SENSOR на этом сегменте и усилить его ответ
     for (int i = 0; i < s->modifier_count; i++) {
-        if (s->modifiers[i].type == MOD_LIGHT_SENSOR) {
+        if (seg_modifier(s, i).type == MOD_LIGHT_SENSOR) {
             float k_cry = 0.3f;
             double boost = 1.0f + k_cry * m->state[0];
-            s->modifiers[i].state[0] *= boost;
-            if (s->modifiers[i].state[0] > 1.0f) s->modifiers[i].state[0] = 1.0f;
+            seg_modifier(s, i).state[0] *= boost;
+            if (seg_modifier(s, i).state[0] > 1.0f) seg_modifier(s, i).state[0] = 1.0f;
             break;
         }
     }

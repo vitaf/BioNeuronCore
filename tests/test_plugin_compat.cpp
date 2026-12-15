@@ -22,8 +22,12 @@
 #include <string>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "plugin_manager.h"
 #include "modifier_interface.h"
+
+// Экспорт nt_registry-глобалов (g_soa/g_mod_storage/...) для dlopen-плагинов.
+void* _keep_nt_registry_globals = (void*)&g_soa;
 
 // Собираем пути ко всем .so в plugins/ (рекурсивно)
 static std::vector<std::string> find_all_plugins(const char* root) {

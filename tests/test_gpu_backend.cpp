@@ -9,6 +9,7 @@
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 #include "types.h"
+#include "modifier_helpers.h"
 #include <cstddef>
 #include <cstdio>
 
@@ -34,7 +35,7 @@ TEST_CASE("Segment I_buffer offset matches between compilers", "[gpu_backend][st
     // gpu_backend_ibuf_offset() = offsetof(Segment, I_buffer) по версии DPC++
     // Здесь проверяем GCC-версию. Они ДОЛЖНЫ совпадать, иначе USM-память разъедется.
     int expected = (int)offsetof(Segment, I_buffer);
-    REQUIRE(expected == 1624);
+    REQUIRE(expected == 200);  // v16 SoA: Segment 288, I_buffer после intra/extra_ions + offset-полей
 }
 
 TEST_CASE("Segment V_m offset matches between compilers", "[gpu_backend][struct]") {
@@ -43,7 +44,7 @@ TEST_CASE("Segment V_m offset matches between compilers", "[gpu_backend][struct]
 }
 
 TEST_CASE("Segment size matches between compilers", "[gpu_backend][struct]") {
-    REQUIRE(sizeof(Segment) == 1704);  // v10: +ER_Ca2
+    REQUIRE(sizeof(Segment) == 288);  // v14: I_buffer 8-aligned
 }
 
 TEST_CASE("Modifier size is 44 bytes", "[gpu_backend][struct]") {
@@ -53,8 +54,8 @@ TEST_CASE("Modifier size is 44 bytes", "[gpu_backend][struct]") {
 TEST_CASE("Modifier state[7] is at correct offset", "[gpu_backend][struct]") {
     // state[7] используется как scratchpad для effective_area в GPU-ядрах
     int off = (int)offsetof(Modifier, state);
-    REQUIRE(off == 8);  // после type(1)+_pad(3)+density(4)
-    // state[7] = offsetof(Modifier, state) + 7*sizeof(float) = 8 + 28 = 36
+    REQUIRE(off == 16);  // после type(1)+_pad[7]+density(8) — density double (v13)
+    // state[i] = offsetof(Modifier, state) + i*sizeof(double)
 }
 
 TEST_CASE("IntraConnection coupling_resistance offset", "[gpu_backend][struct]") {
@@ -77,8 +78,8 @@ TEST_CASE("Synapse weight is at correct offset", "[gpu_backend][struct]") {
 
 static const char* find_gpu_backend_so(const char* preferred = nullptr) {
     static const char* so_names[] = {
-        "libbiocore_gpu_backend_intel.so",
-        "libbiocore_gpu_backend_cuda.so",
+        "libbiocore_gpu_backend.so",
+        "libbiocore_gpu_backend.so",
         nullptr
     };
     static const char* search_dirs[] = {".", "../Core/build", "", nullptr};

@@ -36,8 +36,8 @@ static double kv42_current_impl(Modifier* m, Segment* s, float dt) {
     // Чтение CaMKII -> фосфорилирование Kv4.2
     float camkii = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_CAMKII)
-            camkii = s->modifiers[j].state[0] + s->modifiers[j].state[1];
+        if (seg_modifier(s, j).type == MOD_CAMKII)
+            camkii = seg_modifier(s, j).state[0] + seg_modifier(s, j).state[1];
     m->state[3] += (camkii * 0.5f - m->state[3]) * dt / 5000.0f;
     if (m->state[3] < 0.0f) m->state[3] = 0.0f;
     if (m->state[3] > 1.0f) m->state[3] = 1.0f;

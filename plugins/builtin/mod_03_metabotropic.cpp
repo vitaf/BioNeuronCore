@@ -17,7 +17,7 @@ static double metabotropic_current_impl(Modifier* m, Segment* s, float dt) {
 
     // Суммарная активация всеми нейромедиаторами
     float total_nt = 0.0f;
-    for (int n = 0; n < NT_COUNT; n++) total_nt += s->neurotransmitter[n];
+    for (int n = 0; n < NT_COUNT; n++) total_nt += seg_neuro_nt(s, n);
 
     // Параметрические переопределения
     double p_coupling = (m->state[2] > 0.0f) ? m->state[2] : 1.0f;

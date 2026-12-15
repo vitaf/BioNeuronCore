@@ -25,6 +25,7 @@
 #include <string>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 #include "kernel_dispatch.h"
@@ -85,6 +86,24 @@ static void make_minimal_segment(Segment* s, float Vm_init) {
     s->temperature = 37.0f;  // °C — иначе 0 → PHYSICAL_SENSOR ложный холодовой ток
 }
 
+// Пишет SoA-блоки (гены→моды→NT) после вручную записанных сегментов/синапсов.
+// Без них GPU-лоадер (.so) читает моды из своего пустого g_mod_storage (моды живут
+// только в g_mod_storage тест-бинарника). Моды в g_mod_storage должны лежать контигьно
+// (mod_offset по prefix-sum порядку: seg0=0, seg1=count0, ...).
+static void write_soa_blocks(FILE* f, uint32_t total_mods, uint32_t num_segments, uint32_t num_synapses) {
+    int32_t ng = 0; fwrite(&ng, sizeof(int32_t), 1, f);
+    int32_t nm = (int32_t)total_mods; fwrite(&nm, sizeof(int32_t), 1, f);
+    if (total_mods > 0) fwrite(g_mod_storage, sizeof(Modifier), total_mods, f);
+    int32_t nc = (int32_t)g_nt_count; fwrite(&nc, sizeof(int32_t), 1, f);
+    size_t nt_total = (size_t)num_segments * 2 * (size_t)g_nt_count
+                    + (size_t)num_synapses * (size_t)g_nt_count;
+    float zero_nt[256] = {0};
+    for (size_t off = 0; off < nt_total; off += 256) {
+        size_t chunk = (nt_total - off < 256) ? (nt_total - off) : 256;
+        fwrite(zero_nt, sizeof(float), chunk, f);
+    }
+}
+
 static std::string write_bion_1seg(const char* tag, const std::vector<std::pair<uint8_t,float>>& mods, float Vm) {
     char path[256]; snprintf(path, sizeof(path), "/tmp/allmod_%s.bion", tag);
     NetworkHeader h = {}; h.magic = BION_MAGIC; h.version = BION_VERSION;
@@ -93,11 +112,13 @@ static std::string write_bion_1seg(const char* tag, const std::vector<std::pair<
     Segment s; make_minimal_segment(&s, Vm);
     s.modifier_count = (uint8_t)mods.size();
     for (size_t j = 0; j < mods.size() && j < 16; j++) {
-        s.modifiers[j].type = mods[j].first; s.modifiers[j].density = mods[j].second;
+        seg_modifier(&s, j).type = mods[j].first; seg_modifier(&s, j).density = mods[j].second;
     }
     FILE* f = fopen(path, "wb");
     fwrite(&h, sizeof(h), 1, f); fwrite(&n, sizeof(n), 1, f);
-    fwrite(&s, sizeof(s), 1, f); fclose(f);
+    fwrite(&s, sizeof(s), 1, f);
+    write_soa_blocks(f, s.modifier_count, 1, 0);
+    fclose(f);
     return path;
 }
 
@@ -114,12 +135,13 @@ static std::string write_bion_2seg_syn(const char* tag, const std::vector<std::p
     Segment s0; make_minimal_segment(&s0, Vm_pre); s0.neuron_id = 0;
     s0.modifier_count = (uint8_t)pre_mods.size();
     for (size_t j = 0; j < pre_mods.size() && j < 16; j++)
-        { s0.modifiers[j].type = pre_mods[j].first; s0.modifiers[j].density = pre_mods[j].second; }
+        { seg_modifier(&s0, j).type = pre_mods[j].first; seg_modifier(&s0, j).density = pre_mods[j].second; }
 
     Segment s1; make_minimal_segment(&s1, Vm_post); s1.id = 1; s1.neuron_id = 1;
+    s1.mod_offset = s0.modifier_count;  // уникальный offset (contiguous SoA)
     s1.modifier_count = (uint8_t)post_mods.size();
     for (size_t j = 0; j < post_mods.size() && j < 16; j++)
-        { s1.modifiers[j].type = post_mods[j].first; s1.modifiers[j].density = post_mods[j].second; }
+        { seg_modifier(&s1, j).type = post_mods[j].first; seg_modifier(&s1, j).density = post_mods[j].second; }
 
     Synapse syn = {};
     syn.id = 0; syn.pre_segment = 0; syn.post_segment = 1; syn.type = syn_type;
@@ -131,6 +153,7 @@ static std::string write_bion_2seg_syn(const char* tag, const std::vector<std::p
     fwrite(&n0, sizeof(n0), 1, f); fwrite(&n1, sizeof(n1), 1, f);
     fwrite(&s0, sizeof(s0), 1, f); fwrite(&s1, sizeof(s1), 1, f);
     fwrite(&syn, sizeof(syn), 1, f);
+    write_soa_blocks(f, s0.modifier_count + s1.modifier_count, 2, 1);
     fclose(f);
     return path;
 }
@@ -375,10 +398,10 @@ static const MolecParam CAT_CRYPTO[] = {
 TEST_CASE("All modifiers: Category A — ion channels (CPU vs GPU)", "[allmod_catA]") {
     // Load GPU backends
     GpuLib intel_gpu, cuda_gpu;
-    bool has_intel = intel_gpu.load("./libbiocore_gpu_backend_intel.so");
-    bool has_cuda  = cuda_gpu.load("./libbiocore_gpu_backend_cuda.so");
-    if (!has_intel) { intel_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_intel.so"); }
-    if (!has_cuda)  { cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so"); }
+    bool has_intel = intel_gpu.load("./libbiocore_gpu_backend.so");
+    bool has_cuda  = cuda_gpu.load("./libbiocore_gpu_backend.so");
+    if (!has_intel) { intel_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so"); }
+    if (!has_cuda)  { cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so"); }
 
     int tested = 0, passed = 0;
     for (const auto& ch : CAT_A) {
@@ -412,8 +435,8 @@ TEST_CASE("All modifiers: Category A — ion channels (CPU vs GPU)", "[allmod_ca
 // ═══════════════════════════════════════════════════════════════════════
 TEST_CASE("All modifiers: Category B — sensors", "[allmod_catB]") {
     GpuLib cuda_gpu;
-    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend_cuda.so");
-    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so");
+    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend.so");
+    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so");
 
     int tested = 0, passed = 0;
     for (const auto& ch : CAT_B) {
@@ -443,8 +466,8 @@ TEST_CASE("All modifiers: Category B — sensors", "[allmod_catB]") {
 // ═══════════════════════════════════════════════════════════════════════
 TEST_CASE("All modifiers: Category C+D — receptors", "[allmod_catCD]") {
     GpuLib cuda_gpu;
-    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend_cuda.so");
-    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so");
+    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend.so");
+    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so");
 
     int tested = 0, passed = 0;
 
@@ -500,8 +523,8 @@ TEST_CASE("All modifiers: Category C+D — receptors", "[allmod_catCD]") {
 // ═══════════════════════════════════════════════════════════════════════
 TEST_CASE("All modifiers: Category F+G — molecular/special", "[allmod_catFG]") {
     GpuLib cuda_gpu;
-    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend_cuda.so");
-    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so");
+    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend.so");
+    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so");
 
     int tested = 0, passed = 0;
     for (const auto& ch : CAT_FG) {
@@ -554,8 +577,8 @@ TEST_CASE("All modifiers: presynaptic modulators", "[allmod_presyn]") {
     };
 
     GpuLib cuda_gpu;
-    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend_cuda.so");
-    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so");
+    bool has_cuda = cuda_gpu.load("./libbiocore_gpu_backend.so");
+    if (!has_cuda) cuda_gpu.load("../BioNeuronCore/build/libbiocore_gpu_backend.so");
 
     int tested = 0, passed = 0;
     for (const auto& pm : PRE_MODS) {

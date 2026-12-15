@@ -5,6 +5,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include <cstdio>
 #include <cstring>
@@ -477,11 +478,11 @@ TEST_CASE("BION_HOST: Load synapse with receptors", "[bion_loader_host]") {
 TEST_CASE("BION_HOST: Struct sizes", "[bion_loader_host]") {
     REQUIRE(sizeof(NetworkHeader) == 100u);  // v10: +file_sz fields
     REQUIRE(sizeof(Neuron) == 24u);
-    REQUIRE(sizeof(Nucleus) == 500u);
-    REQUIRE(sizeof(Segment) == 3216);  // v14: I_buffer 8-aligned
+    REQUIRE(sizeof(Nucleus) == 52);  // v15: разреженный пул генов MAX_GENES=128
+    REQUIRE(sizeof(Segment) == 312);  // v15: все float-поля → double (#151)
     REQUIRE(sizeof(Modifier) == 88);
     REQUIRE(sizeof(IntraConnection) == 16u);
-    REQUIRE(sizeof(Synapse) == 1568);  // v14: post_receptors 8-aligned
+    REQUIRE(sizeof(Synapse) == 1512);  // v14: post_receptors 8-aligned
     REQUIRE(sizeof(ConsolidationEvent) == 36u);
 }
 
@@ -490,9 +491,9 @@ TEST_CASE("BION_HOST: Struct sizes", "[bion_loader_host]") {
 // ═══════════════════════════════════════════════════════════════════
 TEST_CASE("BION_HOST: Constants", "[bion_loader_host]") {
     REQUIRE(BION_MAGIC == 0x42494F4Eu);
-    REQUIRE(BION_VERSION == 14u);
+    REQUIRE(BION_VERSION == 15u);
     REQUIRE(BION_VERSION_MIN == 3u);
-    REQUIRE(BION_VERSION_MAX == 14u);
+    REQUIRE(BION_VERSION_MAX == 15u);
     REQUIRE(MODE_BIOLOGICAL == 0u);
     REQUIRE(MODE_ARBITRARY == 1u);
     REQUIRE(SYNAPSE_TYPE_CHEMICAL == 0u);
@@ -552,10 +553,14 @@ static void create_bion_n_mods(const char* filename, int n_mods) {
     seg.modifier_count = (uint8_t)n_mods;
     // Заполняем модификаторы: тип = MOD_K2P_LEAK + i, density = 0.1f * (i+1)
     for (int i = 0; i < n_mods && i < MAX_MODIFIERS_PER_SEGMENT; i++) {
-        seg.modifiers[i].type = (uint8_t)(MOD_K2P_LEAK + i);
-        seg.modifiers[i].density = 0.1f * (i + 1);
+        seg_modifier(&seg, i).type = (uint8_t)(MOD_K2P_LEAK + i);
+        seg_modifier(&seg, i).density = 0.1f * (i + 1);
     }
     fwrite(&seg, sizeof(Segment), 1, f);
+    // v16: гены-блок(0) + моды-блок + NT-блок (как bion_save).
+    { int32_t ng = 0; fwrite(&ng, sizeof(int32_t), 1, f); }
+    { int32_t nm = n_mods; fwrite(&nm, sizeof(int32_t), 1, f); if (nm > 0) fwrite(g_mod_storage, sizeof(Modifier), (size_t)nm, f); }
+    { int32_t nc = NT_COUNT; fwrite(&nc, sizeof(int32_t), 1, f); }
     fclose(f);
 }
 
@@ -576,8 +581,8 @@ TEST_CASE("BION_HOST: 20 modifiers roundtrip works", "[bion_loader_host][modifie
     CHECK(seg->modifier_count == N_MODS);
     for (int i = 0; i < N_MODS; i++) {
         INFO("Modifier " << i);
-        CHECK(seg->modifiers[i].type == (uint8_t)(MOD_K2P_LEAK + i));
-        CHECK(seg->modifiers[i].density == 0.1f * (i + 1));
+        CHECK(seg_modifier(seg, i).type == (uint8_t)(MOD_K2P_LEAK + i));
+        CHECK(seg_modifier(seg, i).density == 0.1f * (i + 1));
     }
 
     bion_unload_host(&data);

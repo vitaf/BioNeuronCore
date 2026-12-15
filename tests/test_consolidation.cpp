@@ -7,6 +7,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "kernel_dispatch.h"
 #include "modifier_interface.h"
@@ -17,29 +18,29 @@
 #include <chrono>
 
 // Forward declarations из hh_biological.cpp
-extern double mapk_erk_current(Modifier* m, Segment* s, float dt);
-extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt);
-extern double mtorc1_current(Modifier* m, Segment* s, float dt);
-extern double protein_synth_current(Modifier* m, Segment* s, float dt);
-extern double cofilin_current(Modifier* m, Segment* s, float dt);
-extern double mmp9_current(Modifier* m, Segment* s, float dt);
+extern double mapk_erk_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mtorc1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double protein_synth_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double cofilin_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mmp9_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 // Forward declarations из hh_biological.cpp
-extern double mapk_erk_current(Modifier* m, Segment* s, float dt);
-extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt);
-extern double mtorc1_current(Modifier* m, Segment* s, float dt);
-extern double protein_synth_current(Modifier* m, Segment* s, float dt);
-extern double cofilin_current(Modifier* m, Segment* s, float dt);
-extern double mmp9_current(Modifier* m, Segment* s, float dt);
+extern double mapk_erk_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mtorc1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double protein_synth_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double cofilin_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mmp9_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 // ═══════════════════════════════════════════════════════════════════
 // Структуры
 // ═══════════════════════════════════════════════════════════════════
 TEST_CASE("Consolidation: Struct sizes", "[consolidation]") {
-    REQUIRE(sizeof(Nucleus) == 500u);
+    REQUIRE(sizeof(Nucleus) == 52);
     REQUIRE(sizeof(ConsolidationEvent) == 36u);
-    REQUIRE(MOD_TYPE_COUNT == 212u);  // ...+ изоформы #8 (199-211)
-    REQUIRE(GENE_COUNT == 57u);
+    REQUIRE(MOD_TYPE_COUNT == 226);  // ...+ изоформы #8 (199-211) + growth cone (задача C)
+    REQUIRE(GENE_COUNT == 68u);
 }
 
 TEST_CASE("Consolidation: Gene constants", "[consolidation]") {
@@ -83,7 +84,7 @@ TEST_CASE("Consolidation: MAPK_ERK Ca2+ to ERK activation", "[consolidation]") {
     // Прогоняем 50000 тиков (5 секунд) с высоким Ca2+
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        mapk_erk_current(&m, &seg, 0.1f);
+        mapk_erk_current(&m, &seg, 0.1f, &g_soa);
     }
 
     // ERK должен активироваться при высоком Ca2+
@@ -107,7 +108,7 @@ TEST_CASE("Consolidation: MAPK_ERK low Ca2+ no activation", "[consolidation]") {
 
     for (int t = 0; t < 5000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        mapk_erk_current(&m, &seg, 0.1f);
+        mapk_erk_current(&m, &seg, 0.1f, &g_soa);
     }
 
     // При низком Ca2+ ERK не активируется
@@ -132,7 +133,7 @@ TEST_CASE("Consolidation: IKK_NFKB Ca2+ to NF-kB activation", "[consolidation]")
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        ikk_nfkb_current(&m, &seg, 0.1f);
+        ikk_nfkb_current(&m, &seg, 0.1f, &g_soa);
     }
 
     REQUIRE(m.state[0] > 0.05f);  // NFkB_active
@@ -158,7 +159,7 @@ TEST_CASE("Consolidation: mTORC1 two-key activation", "[consolidation]") {
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        mtorc1_current(&m, &seg, 0.1f);
+        mtorc1_current(&m, &seg, 0.1f, &g_soa);
     }
 
     // mTORC1 должен активироваться при AA + ATP
@@ -182,7 +183,7 @@ TEST_CASE("Consolidation: mTORC1 low ATP inhibition", "[consolidation]") {
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        mtorc1_current(&m, &seg, 0.1f);
+        mtorc1_current(&m, &seg, 0.1f, &g_soa);
     }
 
     // При низком ATP mTORC1 ингибирован
@@ -201,9 +202,9 @@ TEST_CASE("Consolidation: PROTEIN_SYNTH reads mTORC1", "[consolidation]") {
     seg.ATP_level = 5.0f;
 
     // Добавляем mTORC1 с высокой активностью
-    seg.modifiers[0].type = MOD_MTORC1;
-    seg.modifiers[0].density = 1.0f;
-    seg.modifiers[0].state[0] = 0.8f; // mTORC1_active = 0.8
+    seg_modifier(&seg, 0).type = MOD_MTORC1;
+    seg_modifier(&seg, 0).density = 1.0f;
+    seg_modifier(&seg, 0).state[0] = 0.8f; // mTORC1_active = 0.8
     seg.modifier_count = 1;
 
     Modifier m = {};
@@ -212,7 +213,7 @@ TEST_CASE("Consolidation: PROTEIN_SYNTH reads mTORC1", "[consolidation]") {
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        protein_synth_current(&m, &seg, 0.1f);
+        protein_synth_current(&m, &seg, 0.1f, &g_soa);
     }
 
     REQUIRE(m.state[0] > 0.003f); // translation_rate (tau=60000ms)
@@ -232,9 +233,9 @@ TEST_CASE("Consolidation: COFILIN ERK-driven LIMK", "[consolidation]") {
     seg.intra_ions[ION_CA] = 0.001f;
 
     // Добавляем активный MAPK_ERK
-    seg.modifiers[0].type = MOD_MAPK_ERK;
-    seg.modifiers[0].density = 1.0f;
-    seg.modifiers[0].state[0] = 0.7f; // ERK_active = 0.7
+    seg_modifier(&seg, 0).type = MOD_MAPK_ERK;
+    seg_modifier(&seg, 0).density = 1.0f;
+    seg_modifier(&seg, 0).state[0] = 0.7f; // ERK_active = 0.7
     seg.modifier_count = 1;
 
     Modifier m = {};
@@ -243,7 +244,7 @@ TEST_CASE("Consolidation: COFILIN ERK-driven LIMK", "[consolidation]") {
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        cofilin_current(&m, &seg, 0.1f);
+        cofilin_current(&m, &seg, 0.1f, &g_soa);
     }
 
     // ERK → LIMK → pCofilin↑ → cofilin_active↓ → F-actin стабилен
@@ -263,12 +264,12 @@ TEST_CASE("Consolidation: MMP9 ERK+NF-kB driven", "[consolidation]") {
     seg.ATP_level = 1.0f;
 
     // Активные ERK и NF-kB
-    seg.modifiers[0].type = MOD_MAPK_ERK;
-    seg.modifiers[0].density = 1.0f;
-    seg.modifiers[0].state[3] = 0.7f; // pERK_nuclear
-    seg.modifiers[1].type = MOD_IKK_NFKB;
-    seg.modifiers[1].density = 1.0f;
-    seg.modifiers[1].state[3] = 0.5f; // pNFkB_nuclear
+    seg_modifier(&seg, 0).type = MOD_MAPK_ERK;
+    seg_modifier(&seg, 0).density = 1.0f;
+    seg_modifier(&seg, 0).state[3] = 0.7f; // pERK_nuclear
+    seg_modifier(&seg, 1).type = MOD_IKK_NFKB;
+    seg_modifier(&seg, 1).density = 1.0f;
+    seg_modifier(&seg, 1).state[3] = 0.5f; // pNFkB_nuclear
     seg.modifier_count = 2;
 
     Modifier m = {};
@@ -277,7 +278,7 @@ TEST_CASE("Consolidation: MMP9 ERK+NF-kB driven", "[consolidation]") {
 
     for (int t = 0; t < 50000; t++) {
         m.state[7] = 2.0f * PI * seg.radius * seg.length;
-        mmp9_current(&m, &seg, 0.1f);
+        mmp9_current(&m, &seg, 0.1f, &g_soa);
     }
 
     REQUIRE(m.state[0] > 0.03f); // MMP9_active (tau=20000ms, медленная)
@@ -305,11 +306,12 @@ TEST_CASE("Consolidation: NucleusSnapshot", "[consolidation]") {
     ConsolidationThread thread;
 
     Nucleus nuc = {};
+    gene_pool_init(&nuc);
     nuc.neuron_id = 42;
     nuc.enabled = 1;
     nuc.consolidation_mode = 3;
-    nuc.gene_activity[GENE_BDNF] = 0.75f;
-    nuc.protein_level[GENE_ARC] = 0.5f;
+    GENE_ACT(&nuc, GENE_BDNF) = 0.75f;
+    GENE_PROT(&nuc, GENE_ARC) = 0.5f;
     nuc.amino_acid_level = 0.6f;
     nuc.pcreb_level = 0.3f;
     nuc.erk_level = 0.4f;
@@ -332,8 +334,10 @@ TEST_CASE("Consolidation: Apply DIAMETER_CHANGE event", "[consolidation]") {
     // Симулируем событие изменения диаметра через pending events
     // Для этого нужен доступ к pending_events_ (private).
     // Проверяем через applyPendingEvents с пустой очередью:
+    uint32_t n_seg = 1;
+    uint32_t n_conn = 0;
     uint32_t n_syn = 0;
-    uint32_t applied = thread.applyPendingEvents(&seg, 1, nullptr, &n_syn, 0);
+    uint32_t applied = thread.applyPendingEvents(&seg, &n_seg, 1, nullptr, &n_conn, 0, nullptr, &n_syn, 0);
     REQUIRE(applied == 0u); // пустая очередь — ничего не применено
     REQUIRE(seg.radius == 2.0f); // без изменений
 }
@@ -357,19 +361,19 @@ TEST_CASE("Consolidation: Full pathway integration", "[consolidation][integratio
     soma.extra_ions[ION_K] = 4.0f;
 
     // Добавляем сигнальные модификаторы на сому
-    soma.modifiers[0].type = MOD_NB_CREB_TRANSCRIPTION;
-    soma.modifiers[0].density = 1.0f;
-    soma.modifiers[1].type = MOD_MAPK_ERK;
-    soma.modifiers[1].density = 1.0f;
-    soma.modifiers[2].type = MOD_MTORC1;
-    soma.modifiers[2].density = 1.0f;
-    soma.modifiers[2].state[3] = 0.5f; // AA_sensor
-    soma.modifiers[3].type = MOD_PROTEIN_SYNTH;
-    soma.modifiers[3].density = 1.0f;
-    soma.modifiers[4].type = MOD_COFILIN;
-    soma.modifiers[4].density = 1.0f;
-    soma.modifiers[5].type = MOD_MMP9;
-    soma.modifiers[5].density = 1.0f;
+    seg_modifier(&soma, 0).type = MOD_NB_CREB_TRANSCRIPTION;
+    seg_modifier(&soma, 0).density = 1.0f;
+    seg_modifier(&soma, 1).type = MOD_MAPK_ERK;
+    seg_modifier(&soma, 1).density = 1.0f;
+    seg_modifier(&soma, 2).type = MOD_MTORC1;
+    seg_modifier(&soma, 2).density = 1.0f;
+    seg_modifier(&soma, 2).state[3] = 0.5f; // AA_sensor
+    seg_modifier(&soma, 3).type = MOD_PROTEIN_SYNTH;
+    seg_modifier(&soma, 3).density = 1.0f;
+    seg_modifier(&soma, 4).type = MOD_COFILIN;
+    seg_modifier(&soma, 4).density = 1.0f;
+    seg_modifier(&soma, 5).type = MOD_MMP9;
+    seg_modifier(&soma, 5).density = 1.0f;
     soma.modifier_count = 6;
 
     Neuron neuron = {};
@@ -392,12 +396,14 @@ TEST_CASE("Consolidation: Full pathway integration", "[consolidation][integratio
     syn.type = SYNAPSE_TYPE_CHEMICAL;
     syn.tau_clearance = 100.0f;
 
+    uint32_t n_seg = 1;
+    uint32_t n_conn = 0;
     uint32_t n_syn = 1;
     uint64_t tick = 0;
 
     ConsolidationThread thread;
     thread.setGlobalInterval(100); // быстрая консолидация для теста
-    thread.start(&soma, 1, &syn, &n_syn, 10, &neuron, 1, &nuc, 1, &tick);
+    thread.start(&soma, &n_seg, 1, nullptr, &n_conn, 0, &syn, &n_syn, 10, &neuron, 1, &nuc, 1, &tick);
 
     // Ждём первый цикл консолидации
     std::this_thread::sleep_for(std::chrono::milliseconds(500));

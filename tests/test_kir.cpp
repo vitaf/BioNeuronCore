@@ -10,7 +10,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double kir_channel_current(Modifier* m, Segment* s, float dt);
+extern double kir_channel_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V) {
     Segment s = {};
@@ -18,9 +18,9 @@ static Segment make_seg(float V) {
     s.intra_ions[ION_K] = 140.0f; s.extra_ions[ION_K] = 4.0f;  // мМ
     s.intra_ions[ION_NA] = 15.0f; s.extra_ions[ION_NA] = 140.0f;
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_KIR_CHANNEL;
-    s.modifiers[0].density = 1.0f;
-    s.modifiers[0].state[3] = 30.0f;  // γ (пС)
+    seg_modifier(&s, 0).type = MOD_KIR_CHANNEL;
+    seg_modifier(&s, 0).density = 1.0f;
+    seg_modifier(&s, 0).state[3] = 30.0f;  // γ (пС)
     s.modifier_count = 1;
     return s;
 }
@@ -29,9 +29,9 @@ TEST_CASE("Kir: параметры — γ не меняется (нет гейт
     Segment s = make_seg(-80.0f);
     for (int t = 0; t < 200; t++) {
         s.V_m = (t % 2 == 0) ? -120.0f : 40.0f;
-        kir_channel_current(&s.modifiers[0], &s, 0.01f);
+        kir_channel_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     }
-    REQUIRE(s.modifiers[0].state[3] == Approx(30.0f).epsilon(1e-4));  // γ
+    REQUIRE(seg_modifier(&s, 0).state[3] == Approx(30.0f).epsilon(1e-4));  // γ
 }
 
 TEST_CASE("Kir: динамика — inward rectification (f_open(−120) >> f_open(+40))", "[kir]") {
@@ -48,6 +48,6 @@ TEST_CASE("Kir: динамика — inward rectification (f_open(−120) >> f_o
 TEST_CASE("Kir: динамика — знак (return = −I_K, гиперполяризация при outward)", "[kir]") {
     // При деполяризации (outward K) return отрицателен (гиперполяризация).
     Segment sOut = make_seg(40.0f);
-    float I_out = kir_channel_current(&sOut.modifiers[0], &sOut, 0.01f);
+    float I_out = kir_channel_current(&seg_modifier(&sOut, 0), &sOut, 0.01f, &g_soa);
     REQUIRE(I_out < 0.0f);  // гиперполяризация (return = −I_K)
 }

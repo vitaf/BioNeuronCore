@@ -10,7 +10,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double serca_current(Modifier* m, Segment* s, float dt);
+extern double serca_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float Ca_i_mM, float ATP) {
     Segment s = {};
@@ -23,15 +23,15 @@ static Segment make_seg(float Ca_i_mM, float ATP) {
     s.extra_ions[ION_CA] = 2.0f;
     s.ATP_level = ATP;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_SERCA;
-    s.modifiers[0].density = 700.0f;   // молекул/µm² (SERCA ER ~700, Frontiers Immunol 2013)
+    seg_modifier(&s, 0).type = MOD_SERCA;
+    seg_modifier(&s, 0).density = 700.0f;   // молекул/µm² (SERCA ER ~700, Frontiers Immunol 2013)
     s.modifier_count = 1;
     return s;
 }
 
 TEST_CASE("SERCA: return 0 (внутриклеточная мембрана, нет тока)", "[serca]") {
     Segment s = make_seg(0.001f, 5.0f);
-    float I = serca_current(&s.modifiers[0], &s, 1.0f);
+    float I = serca_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     REQUIRE(I == 0.0f);
 }
 
@@ -40,7 +40,7 @@ TEST_CASE("SERCA: транспорт Ca²⁺ из цитозоля в ЭПР", "
     float Ca_i0 = s.intra_ions[ION_CA];
     float ER0   = s.ER_Ca2;
 
-    serca_current(&s.modifiers[0], &s, 1.0f);
+    serca_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
 
     float dCa_i = s.intra_ions[ION_CA] - Ca_i0;   // < 0 (Ca из цитозоля)
     float dER   = s.ER_Ca2 - ER0;                 // > 0 (Ca в ЭПР)
@@ -54,7 +54,7 @@ TEST_CASE("SERCA: ATP=0 → нет транспорта", "[serca]") {
     Segment s = make_seg(0.001f, 0.0f);
     float Ca_i0 = s.intra_ions[ION_CA];
 
-    serca_current(&s.modifiers[0], &s, 1.0f);
+    serca_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
 
     REQUIRE(s.intra_ions[ION_CA] == Approx(Ca_i0).margin(1e-6f));   // без ATP не качает
 }
@@ -65,8 +65,8 @@ TEST_CASE("SERCA: Hill-2 K_m=0.27µM (выше Ca → быстрее)", "[serca]
     float Ca0_lo = s_lo.intra_ions[ION_CA];
     float Ca0_hi = s_hi.intra_ions[ION_CA];
 
-    serca_current(&s_lo.modifiers[0], &s_lo, 1.0f);
-    serca_current(&s_hi.modifiers[0], &s_hi, 1.0f);
+    serca_current(&seg_modifier(&s_lo, 0), &s_lo, 1.0f, &g_soa);
+    serca_current(&seg_modifier(&s_hi, 0), &s_hi, 1.0f, &g_soa);
 
     float d_lo = Ca0_lo - s_lo.intra_ions[ION_CA];   // закачано при низком Ca
     float d_hi = Ca0_hi - s_hi.intra_ions[ION_CA];   // закачано при высоком Ca
@@ -80,8 +80,8 @@ TEST_CASE("SERCA: ATP-зависимость (выше ATP → быстрее)",
     float Ca0_lo = s_lo.intra_ions[ION_CA];
     float Ca0_hi = s_hi.intra_ions[ION_CA];
 
-    serca_current(&s_lo.modifiers[0], &s_lo, 1.0f);
-    serca_current(&s_hi.modifiers[0], &s_hi, 1.0f);
+    serca_current(&seg_modifier(&s_lo, 0), &s_lo, 1.0f, &g_soa);
+    serca_current(&seg_modifier(&s_hi, 0), &s_hi, 1.0f, &g_soa);
 
     float d_lo = Ca0_lo - s_lo.intra_ions[ION_CA];
     float d_hi = Ca0_hi - s_hi.intra_ions[ION_CA];

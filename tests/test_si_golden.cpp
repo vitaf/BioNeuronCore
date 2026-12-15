@@ -9,6 +9,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "units.h"
 #include "modifier_helpers.h"
@@ -59,17 +60,17 @@ TEST_CASE("Golden: ионный гомеостаз покоя (HH+NaK)", "[si_go
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f,0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_KV21, {0,0,0}, 3.84f, {0.05f,1.0f}, 2, 0, {0,0}};
-    seg.modifiers[2] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f,0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_KV21, {0,0,0}, 3.84f, {0.05f,1.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 2) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 3;
 
     float area = 2.0f * PI * seg.radius * seg.length;
 
     for (int t = 0; t < 2000; t++) {
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f)
-                    + biological_library[MOD_KV21](&seg.modifiers[1], &seg, 1.0f);
-        float I_pump = biological_library[MOD_PUMP_NAK](&seg.modifiers[2], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa)
+                    + biological_library[MOD_KV21](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
+        float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&seg, 2), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_pump) / (area * C_SPECIFIC_PF_PER_UM2) * 1.0f;
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;

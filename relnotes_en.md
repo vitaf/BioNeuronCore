@@ -58,7 +58,7 @@
 - **Nucleus**: offset comments updated (GENE_COUNT 36→46), core_nucleus_size() in the opaque API.
 - **myelin_modulator**: documented as by-design (effect via segment_has_myelin() dispatch).
 - **GPU consolidation**: enabled for GPU backends (USM is available from the CPU).
-- **docs**: README/CLAUDE/relnotes updated (BION v9, MOD_TYPE_COUNT=124, tests 55/55).
+- **docs**: README/DOC/relnotes updated (BION v9, MOD_TYPE_COUNT=124, tests 55/55).
 
 ## v0.19.8 — BION v9 (IntraConnection 16B) + MOD_KV_DELAYED_RECTIFIER
 **Date:** 9 July 2026
@@ -87,7 +87,7 @@
 **Date:** 1 July 2026
 - **CUDA two-pass diffusion fix**: `kernel_diffusion` split into `kernel_diffusion_compute` + `kernel_diffusion_apply` — eliminated the atomicAdd race condition on extra_ions. CPU-GPU parity: 221 assertions, delta=0.29mV
 - **CPG config**: K2P=0.06, PUMP=0.40, NAK_HH=0.8, SK_CIN=1.8, GLY_TAU=80ms — calibrated for V_rest ~-67mV
-- **Agent Skills**: DDD methodology + debugging triage (5 phases) + planning workflow in CLAUDE.md
+- **Agent Skills**: DDD methodology + debugging triage (5 phases) + planning workflow in DOC.md
 - **--gpu-device flag**: the daemon accepts the GPU device index in batch mode
 - **GPU device flag**: `BIOCORE_GPU_DEVICE` env var + `--gpu-device N` for GPU selection
 
@@ -214,7 +214,7 @@
 
 - **bion_loader_host.cpp:** added error code BION_ERR_FILE_READ (-11), all 8 fread calls wrapped with return checks.
 - **bion_format.h:** `bion_version_string()` fixed — returns "6" (not "5").
-- **Documentation:** CLAUDE.md/README.md — BION v4/v5→v6, MAX=4→6.
+- **Documentation:** DOC.md/README.md — BION v4/v5→v6, MAX=4→6.
 - **Tests:** updated constants (sizeof(Nucleus)=332, BION_VERSION=6, MOD_TYPE_COUNT=121). Core: 18/18 tests.
 
 ## v0.16.6 — Electroreception + Magnetoreception (TODO 3: parts 3+4)

@@ -58,7 +58,7 @@
 - **Nucleus**: комментарии смещений обновлены (GENE_COUNT 36→46), core_nucleus_size() в opaque API.
 - **myelin_modulator**: документирован как by-design (эффект через segment_has_myelin() dispatch).
 - **GPU consolidation**: включён для GPU-бэкендов (USM доступна с CPU).
-- **docs**: README/CLAUDE/relnotes обновлены (BION v9, MOD_TYPE_COUNT=124, тесты 55/55).
+- **docs**: README/DOC/relnotes обновлены (BION v9, MOD_TYPE_COUNT=124, тесты 55/55).
 
 ## v0.19.8 — BION v9 (IntraConnection 16B) + MOD_KV_DELAYED_RECTIFIER
 **Дата:** 9 июля 2026
@@ -87,7 +87,7 @@
 **Дата:** 1 июля 2026
 - **CUDA two-pass diffusion fix**: `kernel_diffusion` разделён на `kernel_diffusion_compute` + `kernel_diffusion_apply` — устранена race condition atomicAdd на extra_ions. CPU-GPU паритет: 221 assertions, delta=0.29mV
 - **CPG config**: K2P=0.06, PUMP=0.40, NAK_HH=0.8, SK_CIN=1.8, GLY_TAU=80ms — откалиброваны для V_rest ~-67mV
-- **Agent Skills**: методология DDD + debugging triage (5 фаз) + planning workflow в CLAUDE.md
+- **Agent Skills**: методология DDD + debugging triage (5 фаз) + planning workflow в DOC.md
 - **--gpu-device flag**: daemon принимает индекс GPU устройства в batch mode
 - **GPU device flag**: `BIOCORE_GPU_DEVICE` env var + `--gpu-device N` для выбора GPU
 
@@ -214,7 +214,7 @@
 
 - **bion_loader_host.cpp:** добавлен код ошибки BION_ERR_FILE_READ (-11), все 8 вызовов fread обёрнуты проверкой возврата.
 - **bion_format.h:** `bion_version_string()` исправлен — возвращает "6" (не "5").
-- **Документация:** CLAUDE.md/README.md — BION v4/v5→v6, MAX=4→6.
+- **Документация:** DOC.md/README.md — BION v4/v5→v6, MAX=4→6.
 - **Тесты:** обновлены константы (sizeof(Nucleus)=332, BION_VERSION=6, MOD_TYPE_COUNT=121). Core: 18/18 тестов.
 
 ## v0.16.6 — Электрорецепция + Магниторецепция (TODO 3: части 3+4)

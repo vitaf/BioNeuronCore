@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -29,9 +30,9 @@ struct CudaBackend {
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
     bool load() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i = 0; i < 3; i++) { handle = dlopen(paths[i], RTLD_NOW); if (handle) break; }
         if (!handle) return false;
         create = (void*(*)())dlsym(handle, "gpu_backend_create");
@@ -65,10 +66,10 @@ static std::string make_test_bion(const char* tag, int n_segs = 2, int n_syns = 
         s.position = {0, (float)i*20, 0}; s.direction = {0, 1, 0};
         s.intra_ions[0]=0.015f; s.intra_ions[1]=0.140f; s.intra_ions[2]=0.0001f; s.intra_ions[3]=0.005f;
         s.extra_ions[0]=0.140f; s.extra_ions[1]=0.005f; s.extra_ions[2]=0.0012f; s.extra_ions[3]=0.130f;
-        s.modifier_count = 3; s.modifiers[0].type=0; s.modifiers[0].density=1;
-        s.modifiers[1].type=7; s.modifiers[1].density=0.2f; s.modifiers[2].type=107; s.modifiers[2].density=0.03f;
+        s.modifier_count = 3; seg_modifier(&s, 0).type=0; seg_modifier(&s, 0).density=1;
+        seg_modifier(&s, 1).type=7; seg_modifier(&s, 1).density=0.2f; seg_modifier(&s, 2).type=107; seg_modifier(&s, 2).density=0.03f;
         // Add CaMKII on post segment for plasticity
-        if (i == 1) { s.modifiers[3].type=82; s.modifiers[3].density=0.1f; s.modifiers[3].state[0]=0.5f; s.modifier_count=4; }
+        if (i == 1) { seg_modifier(&s, 3).type=82; seg_modifier(&s, 3).density=0.1f; seg_modifier(&s, 3).state[0]=0.5f; s.modifier_count=4; }
         fwrite(&s, sizeof(s), 1, f);
     }
 

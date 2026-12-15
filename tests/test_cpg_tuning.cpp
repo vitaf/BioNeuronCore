@@ -15,10 +15,12 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <cstddef>
 #include <vector>
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -28,10 +30,10 @@ extern "C" {
                        void*,void*,void*,void*,void*,void*,void*,void*,void*,void*, MechanoStimulus* mechano, uint32_t* mechano_count);
 }
 
-static float raw_vm(Segment* s) { float v; memcpy(&v, (char*)s+40, 4); return v; }
-static float raw_py(Segment* s) { float v; memcpy(&v, (char*)s+12, 4); return v; }
-static float raw_px(Segment* s) { float v; memcpy(&v, (char*)s+8, 4); return v; }
-static uint8_t raw_st(Segment* s) { uint8_t v; memcpy(&v, (char*)s+901, 1); return v; }
+static double raw_vm(Segment* s) { double v; memcpy(&v, (char*)s + offsetof(Segment, V_m), sizeof(double)); return v; }
+static float raw_py(Segment* s) { float v; memcpy(&v, (char*)s + offsetof(Segment, position) + offsetof(Vec3, y), 4); return v; }
+static float raw_px(Segment* s) { float v; memcpy(&v, (char*)s + offsetof(Segment, position) + offsetof(Vec3, x), 4); return v; }
+static uint8_t raw_st(Segment* s) { uint8_t v; memcpy(&v, (char*)s + offsetof(Segment, segment_type), 1); return v; }
 
 // ── Построение сети (1 сегмент) ──
 struct CpgNet {
@@ -90,7 +92,7 @@ static CpgNet build_net(float glycine_w, float din2cin_w, float sk_dens, float n
         s.extra_ions[0]=0.140f; s.extra_ions[1]=0.005f; s.extra_ions[2]=0.0012f;
         s.extra_ions[3]=0.130f; s.extra_ions[4]=0.002f;
         s.modifier_count=(uint8_t)mods.size();
-        for(size_t j=0;j<mods.size()&&j<16;j++){s.modifiers[j].type=mods[j].first;s.modifiers[j].density=mods[j].second;}
+        for(size_t j=0;j<mods.size()&&j<16;j++){seg_modifier(&s, j).type=mods[j].first;seg_modifier(&s, j).density=mods[j].second;}
         net.segs.push_back(s);
         Neuron n={}; n.id=s.neuron_id; n.segment_start=s.id; n.segment_count=1; n.threshold=-20;
         net.neurons.push_back(n);
@@ -365,9 +367,9 @@ struct CudaCPG {
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
     bool init() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i=0;i<3;i++){handle=dlopen(paths[i],RTLD_NOW);if(handle)break;}
         if(!handle)return false;
         create=(void*(*)())dlsym(handle,"gpu_backend_create");
@@ -380,10 +382,10 @@ struct CudaCPG {
     void close(){if(handle)dlclose(handle);}
 };
 
-static float raw_vm_cuda(Segment* s){float v;memcpy(&v,(char*)s+40,4);return v;}
-static float raw_py_cuda(Segment* s){float v;memcpy(&v,(char*)s+12,4);return v;}
-static float raw_px_cuda(Segment* s){float v;memcpy(&v,(char*)s+8,4);return v;}
-static uint8_t raw_st_cuda(Segment* s){uint8_t v;memcpy(&v,(char*)s+901,1);return v;}
+static double raw_vm_cuda(Segment* s){double v;memcpy(&v,(char*)s + offsetof(Segment, V_m),8);return v;}
+static float raw_py_cuda(Segment* s){float v;memcpy(&v,(char*)s + offsetof(Segment, position) + offsetof(Vec3, y),4);return v;}
+static float raw_px_cuda(Segment* s){float v;memcpy(&v,(char*)s + offsetof(Segment, position) + offsetof(Vec3, x),4);return v;}
+static uint8_t raw_st_cuda(Segment* s){uint8_t v;memcpy(&v,(char*)s + offsetof(Segment, segment_type),1);return v;}
 
 static TuneResult run_tune_cuda(CudaCPG& cu, const std::string& path, int max_ticks) {
     TuneResult r={0,0,0,0,0,false};

@@ -11,7 +11,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double glial_nak_pump_current(Modifier* m, Segment* s, float dt);
+extern double glial_nak_pump_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V, float Na_i, float K_o, float ATP) {
     Segment s = {};
@@ -22,15 +22,15 @@ static Segment make_seg(float V, float Na_i, float K_o, float ATP) {
     s.intra_ions[ION_CL] = 5.0f; s.extra_ions[ION_CL] = 130.0f;
     s.ATP_level = ATP;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_GLIAL_NAK_PUMP;
-    s.modifiers[0].density = 1000.0f;   // молекул/µm²
+    seg_modifier(&s, 0).type = MOD_GLIAL_NAK_PUMP;
+    seg_modifier(&s, 0).density = 1000.0f;   // молекул/µm²
     s.modifier_count = 1;
     return s;
 }
 
 TEST_CASE("GLIAL_NAK_PUMP: ток гиперполяризующий (return < 0)", "[glial_pump]") {
     Segment s = make_seg(-70.0f, 15.0f, 5.0f, 1.0f);
-    float I = glial_nak_pump_current(&s.modifiers[0], &s, 0.1f);
+    float I = glial_nak_pump_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     INFO("I_glial=" << I);
     REQUIRE(I < 0.0f);   // электрогенный +1 наружу → гиперполяризация
 }
@@ -40,7 +40,7 @@ TEST_CASE("GLIAL_NAK_PUMP: стехиометрия 3 Na⁺ : 2 K⁺", "[glial_p
     float Na_i0 = s.intra_ions[ION_NA];
     float K_i0  = s.intra_ions[ION_K];
 
-    glial_nak_pump_current(&s.modifiers[0], &s, 1000.0f);
+    glial_nak_pump_current(&seg_modifier(&s, 0), &s, 1000.0f, &g_soa);
 
     float dNa_i = s.intra_ions[ION_NA] - Na_i0;   // < 0 (Na наружу)
     float dK_i  = s.intra_ions[ION_K]  - K_i0;    // > 0 (K внутрь)

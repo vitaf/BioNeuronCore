@@ -16,7 +16,7 @@ static double cng_current_impl(Modifier* m, Segment* s, float dt) {
     float area = effective_area(m, s);
     double cAMP = m->state[4];  // внешний вход (по умолчанию)
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_CAMP_PKA) { cAMP = s->modifiers[j].state[0]; break; }  // честный пул cAMP (MOD_CAMP_PKA 135)
+        if (seg_modifier(s, j).type == MOD_CAMP_PKA) { cAMP = seg_modifier(s, j).state[0]; break; }  // честный пул cAMP (MOD_CAMP_PKA 135)
     if (cAMP < 0.0f) cAMP = 0.0f;
     float Kd = 35.0f;   // µM (CNGA2 гомомер)
     float n  = 1.5f;    // Hill (cAMP)

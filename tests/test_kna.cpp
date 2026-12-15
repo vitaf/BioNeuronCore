@@ -11,20 +11,21 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double kna_channel_current(Modifier* m, Segment* s, float dt);
+extern double kna_channel_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
+static uint32_t g_test_mod_off = 0;
 static Segment make_seg(float V, float Na_mM) {
-    Segment s = {};
+    Segment s = {}; s.mod_offset = g_test_mod_off; g_test_mod_off += 4;
     s.V_m = V;
     s.intra_ions[ION_K] = 140.0f; s.extra_ions[ION_K] = 4.0f;   // мМ
     s.intra_ions[ION_NA] = Na_mM; s.extra_ions[ION_NA] = 140.0f;
     s.intra_ions[ION_CA] = 0.0001f;                              // мМ (моль/м³)
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_KNA_CHANNEL;
-    s.modifiers[0].density = 1.0f;
-    s.modifiers[0].state[1] = KNA_NA_EC50_MM;  // EC50 (мМ)
-    s.modifiers[0].state[3] = KNA_GAMMA_PS;    // γ (пС)
-    s.modifiers[0].state[4] = KNA_TAU_MS;      // τ (мс)
+    seg_modifier(&s, 0).type = MOD_KNA_CHANNEL;
+    seg_modifier(&s, 0).density = 1.0f;
+    seg_modifier(&s, 0).state[1] = KNA_NA_EC50_MM;  // EC50 (мМ)
+    seg_modifier(&s, 0).state[3] = KNA_GAMMA_PS;    // γ (пС)
+    seg_modifier(&s, 0).state[4] = KNA_TAU_MS;      // τ (мс)
     s.modifier_count = 1;
     return s;
 }
@@ -55,37 +56,37 @@ TEST_CASE("KNa: P-шкала — γ→P_single→×density (без GHK_P_PER_CM_
     // Density-масштаб: 2× density → 2× ток (open_prob фиксирован = m_inf при EC50).
     Segment s1 = make_seg(-20.0f, 0.041f);  // [Na]=EC50 → m_inf=0.5, V=−20 outward K
     Segment s2 = make_seg(-20.0f, 0.041f);
-    s2.modifiers[0].density = 2.0f;
-    s1.modifiers[0].state[0] = 0.5f; s2.modifiers[0].state[0] = 0.5f;
-    float I1 = kna_channel_current(&s1.modifiers[0], &s1, 0.01f);
-    float I2 = kna_channel_current(&s2.modifiers[0], &s2, 0.01f);
+    seg_modifier(&s2, 0).density = 2.0f;
+    seg_modifier(&s1, 0).state[0] = 0.5f; seg_modifier(&s2, 0).state[0] = 0.5f;
+    float I1 = kna_channel_current(&seg_modifier(&s1, 0), &s1, 0.01f, &g_soa);
+    float I2 = kna_channel_current(&seg_modifier(&s2, 0), &s2, 0.01f, &g_soa);
     INFO("I(d=1)=" << I1 << " I(d=2)=" << I2);
     REQUIRE(I2 == Approx(2.0f * I1).margin(0.02f * fabsf(I1) + 1e-12f));
 }
 
 TEST_CASE("KNa: динамика — open_prob релаксирует к m_inf (τ=800 мс)", "[kna]") {
     Segment s = make_seg(-65.0f, 0.080f);  // [Na]=80 мМ → m_inf ≈ 0.91
-    s.modifiers[0].state[0] = 0.0f;        // open_prob = 0 старт
+    seg_modifier(&s, 0).state[0] = 0.0f;        // open_prob = 0 старт
     float m_inf = kna_m_inf(0.080f);
     for (int t = 0; t < 800; t++) {        // 800 × 1 мс = 1τ
-        kna_channel_current(&s.modifiers[0], &s, 1.0f);
+        kna_channel_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     }
     // После 1τ: open_prob ≈ m_inf·(1−e⁻¹) = 0.632·m_inf.
-    REQUIRE(s.modifiers[0].state[0] == Approx(0.632f * m_inf).margin(0.06f * m_inf));
+    REQUIRE(seg_modifier(&s, 0).state[0] == Approx(0.632f * m_inf).margin(0.06f * m_inf));
 }
 
 TEST_CASE("KNa: параметр γ (state[3]) не меняется", "[kna]") {
     Segment s = make_seg(30.0f, 0.080f);
     for (int t = 0; t < 200; t++) {
-        kna_channel_current(&s.modifiers[0], &s, 0.01f);
+        kna_channel_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     }
-    REQUIRE(s.modifiers[0].state[3] == Approx(KNA_GAMMA_PS).epsilon(1e-4f));
+    REQUIRE(seg_modifier(&s, 0).state[3] == Approx(KNA_GAMMA_PS).epsilon(1e-4f));
 }
 
 TEST_CASE("KNa: знак — return=−I_K (K⁺ выходит → гиперполяризация)", "[kna]") {
     // Деполяризация + высокий Na → канал открыт → K⁺ outward → return < 0.
     Segment s = make_seg(30.0f, 0.080f);
-    s.modifiers[0].state[0] = 1.0f;
-    float I = kna_channel_current(&s.modifiers[0], &s, 0.01f);
+    seg_modifier(&s, 0).state[0] = 1.0f;
+    float I = kna_channel_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     REQUIRE(I < 0.0f);
 }

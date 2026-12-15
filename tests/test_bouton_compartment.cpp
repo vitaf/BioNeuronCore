@@ -12,6 +12,7 @@
 #include <cstring>
 #include <cmath>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include "kernel_dispatch.h"
 
@@ -25,7 +26,7 @@ extern "C" {
 
 static void add_mod(Segment& s, uint8_t type, float density) {
     if (s.modifier_count < MAX_MODIFIERS_PER_SEGMENT) {
-        Modifier& m = s.modifiers[s.modifier_count++];
+        Modifier& m = seg_modifier(&s, s.modifier_count++);
         m.type = type; m.density = density;
     }
 }

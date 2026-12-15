@@ -32,6 +32,9 @@ struct SessionContext {
     uint32_t num_segments = 0;
     uint32_t num_synapses = 0;
     uint32_t num_connections = 0;
+    uint32_t seg_capacity = 0;    // >= num_segments (запас для топологии роста)
+    uint32_t syn_capacity = 0;    // >= num_synapses
+    uint32_t conn_capacity = 0;   // >= num_connections
     uint32_t num_neurons = 0;
     uint32_t num_nuclei = 0;
     uint32_t loaded_mode = 0;   // режим симуляции из заголовка .bion (MODE_BIOLOGICAL=0, MODE_ARBITRARY=1)
@@ -87,7 +90,7 @@ struct SessionContext {
     uint32_t delay_syn_count = 0;
 
     // ── Таблицы функций модификаторов (per-session, были глобальными) ──
-    ModifierFunc* active_library = nullptr;
+    ModifierFuncCtx* active_library = nullptr;
     ReleaseModulatorFunc* active_modulators = nullptr;
 
     // ── Долгие задачи (Stage 5) ──

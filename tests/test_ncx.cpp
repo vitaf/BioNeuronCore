@@ -12,7 +12,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double ncx_current(Modifier* m, Segment* s, float dt);
+extern double ncx_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 // Физиологические концентрации: E_NaCa = 3·E_Na − 2·E_Ca ≈ −53 мВ.
 static Segment make_seg(float V, float Na_i, float Ca_i) {
@@ -24,8 +24,8 @@ static Segment make_seg(float V, float Na_i, float Ca_i) {
     s.intra_ions[ION_CL] = 5.0f; s.extra_ions[ION_CL] = 130.0f;
     s.ATP_level = 1.0f;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_NCX;
-    s.modifiers[0].density = 300.0f;   // молекул/µm² (NCX ~250-400)
+    seg_modifier(&s, 0).type = MOD_NCX;
+    seg_modifier(&s, 0).density = 300.0f;   // молекул/µm² (NCX ~250-400)
     s.modifier_count = 1;
     return s;
 }
@@ -65,7 +65,7 @@ TEST_CASE("NCX: стехиометрия 3 Na⁺ : 1 Ca²⁺ (forward)", "[ncx]"
     float Na_i0 = s.intra_ions[ION_NA];
     float Ca_i0 = s.intra_ions[ION_CA];
 
-    ncx_current(&s.modifiers[0], &s, 1000.0f);   // большой dt — транспорт накапливается
+    ncx_current(&seg_modifier(&s, 0), &s, 1000.0f, &g_soa);   // большой dt — транспорт накапливается
 
     float dNa_i = s.intra_ions[ION_NA] - Na_i0;   // > 0 (Na внутрь)
     float dCa_i = s.intra_ions[ION_CA] - Ca_i0;   // < 0 (Ca наружу)
@@ -81,7 +81,7 @@ TEST_CASE("NCX: reverse-режим меняет направление тран�
     float Na_i0 = s.intra_ions[ION_NA];
     float Ca_i0 = s.intra_ions[ION_CA];
 
-    ncx_current(&s.modifiers[0], &s, 1000.0f);
+    ncx_current(&seg_modifier(&s, 0), &s, 1000.0f, &g_soa);
 
     float dNa_i = s.intra_ions[ION_NA] - Na_i0;   // < 0 (Na наружу) в reverse
     float dCa_i = s.intra_ions[ION_CA] - Ca_i0;   // > 0 (Ca внутрь) в reverse

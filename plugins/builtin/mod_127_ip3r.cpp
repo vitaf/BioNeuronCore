@@ -11,7 +11,7 @@ static double ip3r_current_impl(Modifier* m, Segment* s, float dt) {
     double h = m->state[1];   // инактивация (0..1)
 
     // Gq→PLC→IP3: глутамат → mGluR → PLC → IP3 (честный каскад, не суррогат).
-    float glu = s->neurotransmitter[NT_GLUTAMATE];
+    float glu = seg_neuro_nt(s, NT_GLUTAMATE);
     if (glu < 0.0f) glu = 0.0f;
     float mGluR = glu / (glu + IP3R_EC50_MGLUR_MM);
     IP3 += (IP3R_K_IP3_PROD_MS * mGluR - IP3 / IP3R_TAU_IP3_MS) * dt;

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "plugin_manager.h"
 #include "modifier_interface.h"
 #include "bion_loader.h"

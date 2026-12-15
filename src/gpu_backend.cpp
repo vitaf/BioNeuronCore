@@ -82,11 +82,16 @@ int gpu_backend_get_device_info(int index, GpuDeviceInfo* info) {
         info->global_mem_bytes = d.get_info<sycl::info::device::global_mem_size>();
         info->max_compute_units = d.get_info<sycl::info::device::max_compute_units>();
         info->device_index = index;
-#if defined(__ADAPTIVECPP__) || defined(__HIPSYCL__)
-        strncpy(info->backend_type, "cuda", 15);
-#else
-        strncpy(info->backend_type, "intel", 15);
-#endif
+        const char* bt = "unknown";
+        switch (d.get_backend()) {
+            case sycl::backend::cuda:       bt = "cuda";       break;
+            case sycl::backend::hip:        bt = "hip";        break;
+            case sycl::backend::level_zero: bt = "level_zero"; break;
+            case sycl::backend::ocl:        bt = "ocl";        break;
+            case sycl::backend::omp:        bt = "omp";        break;
+            default: break;
+        }
+        strncpy(info->backend_type, bt, 15);
         info->backend_type[15] = '\0';
     } catch (...) {
         // устройство недоступно при детальном опросе

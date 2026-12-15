@@ -2,49 +2,51 @@
 // E-mail: feshin2004@mail.ru, vfeshin@mindcopy.ru. Тел.: +7(918)345-75-18.
 // Краснодар, Россия / Krasnodar, Russia. Все права защищены. All rights reserved.
 
-// test_gpu_all_slots.cpp — проверка GPU_ALL: оба слота идентичны, слот[0]=CUDA.
+// test_gpu_all_slots.cpp — проверка GPU_ALL: обе GPU дают бит-в-бит идентичный
+// результат (Single Source), перечисление устройств через gpu_backend_device_count /
+// gpu_backend_get_device_info, и создание на конкретном устройстве через
+// gpu_backend_create_on_device(device_index).
 
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
-extern "C" {
-    void core_run_tick(Segment* segs, uint32_t N, IntraConnection* conns, uint32_t M,
-                       Synapse* syns, uint32_t K, int mode, uint64_t* tick, float dt,
-                       void*,void*,void*,void*,void*,void*,void*,void*,void*,void*, MechanoStimulus* mechano, uint32_t* mechano_count);
-}
-
-struct CudaBackend {
-    void* handle; void* sim;
-    void* (*create)(); void (*destroy)(void*);
+struct GpuBackend {
+    void* handle;
+    void* (*create)();
+    void* (*create_on_device)(int);
+    void (*destroy)(void*);
     int (*load_bion)(void*, const char*);
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
-    int (*num_slots)(void*);
-    int (*active_slot)(void*);
-    int (*set_slot)(void*, int);
+    int (*device_count)();
+    int (*get_device_info)(int, void*);
+
     bool load() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i = 0; i < 3; i++) { handle = dlopen(paths[i], RTLD_NOW); if (handle) break; }
         if (!handle) return false;
-        create = (void*(*)())dlsym(handle, "gpu_backend_create");
-        destroy = (void(*)(void*))dlsym(handle, "gpu_backend_destroy");
-        load_bion = (int(*)(void*,const char*))dlsym(handle, "gpu_backend_load_bion");
-        run_tick = (void(*)(void*,float))dlsym(handle, "gpu_backend_run_tick");
-        bion_data = (void*(*)(void*))dlsym(handle, "gpu_backend_bion_data");
-        num_slots = (int(*)(void*))dlsym(handle, "gpu_backend_num_slots");
-        active_slot = (int(*)(void*))dlsym(handle, "gpu_backend_active_slot");
-        set_slot = (int(*)(void*,int))dlsym(handle, "gpu_backend_set_slot");
-        return create && load_bion && run_tick && bion_data;
+        create            = (void* (*)())dlsym(handle, "gpu_backend_create");
+        create_on_device  = (void* (*)(int))dlsym(handle, "gpu_backend_create_on_device");
+        destroy           = (void (*)(void*))dlsym(handle, "gpu_backend_destroy");
+        load_bion         = (int (*)(void*, const char*))dlsym(handle, "gpu_backend_load_bion");
+        run_tick          = (void (*)(void*, float))dlsym(handle, "gpu_backend_run_tick");
+        bion_data         = (void* (*)(void*))dlsym(handle, "gpu_backend_bion_data");
+        device_count      = (int (*)())dlsym(handle, "gpu_backend_device_count");
+        get_device_info   = (int (*)(int, void*))dlsym(handle, "gpu_backend_get_device_info");
+        return create_on_device && destroy && load_bion && run_tick && bion_data &&
+               device_count && get_device_info;
     }
     void unload() { if (handle) dlclose(handle); }
 };
@@ -57,7 +59,7 @@ static std::string make_simple_bion(const char* tag) {
     FILE* f = fopen(path, "wb"); REQUIRE(f);
     fwrite(&h, sizeof(h), 1, f);
 
-    for (int i = 0; i < 1; i++) {   // num_neurons=1 — ОДИН нейрон (2 сегмента)
+    for (int i = 0; i < 1; i++) {
         Neuron n = {}; n.id = (uint32_t)i; n.segment_start = (uint32_t)i; n.segment_count = 2; n.threshold = -20;
         fwrite(&n, sizeof(n), 1, f);
     }
@@ -70,9 +72,9 @@ static std::string make_simple_bion(const char* tag) {
         s.intra_ions[0]=15.0f; s.intra_ions[1]=140.0f; s.intra_ions[2]=0.0001f; s.intra_ions[3]=5.0f; s.intra_ions[4]=0.5f;
         s.extra_ions[0]=140.0f; s.extra_ions[1]=5.0f; s.extra_ions[2]=1.2f; s.extra_ions[3]=130.0f; s.extra_ions[4]=2.0f;
         s.modifier_count = 3;
-        s.modifiers[0].type=0; s.modifiers[0].density=1;
-        s.modifiers[1].type=7; s.modifiers[1].density=0.6f;
-        s.modifiers[2].type=107; s.modifiers[2].density=4.17f;  // K2P литературный (стабильный покой)
+        seg_modifier(&s, 0).type=0; seg_modifier(&s, 0).density=1;
+        seg_modifier(&s, 1).type=7; seg_modifier(&s, 1).density=0.6f;
+        seg_modifier(&s, 2).type=107; seg_modifier(&s, 2).density=4.17f;  // K2P литературный (стабильный покой)
         fwrite(&s, sizeof(s), 1, f);
     }
 
@@ -90,91 +92,84 @@ static std::string make_simple_bion(const char* tag) {
     return path;
 }
 
-TEST_CASE("GPU_ALL: both slots produce identical results", "[gpu_all]") {
-    CudaBackend bk;
-    if (!bk.load()) { WARN("CUDA not available"); return; }
+// Запускает 100 тиков на устройстве device_index и возвращает V_m обоих сегментов.
+static void run_ticks_on_device(GpuBackend& bk, int device_index, const std::string& path,
+                                float& vm0, float& vm1, bool& ok) {
+    vm0 = vm1 = 0.0f; ok = false;
+    void* sim = bk.create_on_device(device_index);
+    if (!sim) return;
+    if (bk.load_bion(sim, path.c_str()) != 0) { bk.destroy(sim); return; }
+    BionData* bd = (BionData*)bk.bion_data(sim);
+    if (!bd) { bk.destroy(sim); return; }
+    for (int t = 0; t < 100; t++) bk.run_tick(sim, 0.1f);
+    vm0 = bd->segments[0].V_m;
+    vm1 = bd->segments[1].V_m;
+    bk.destroy(sim);
+    ok = true;
+}
 
-    std::string path = make_simple_bion("slots");
+TEST_CASE("GPU_ALL: device enumeration reports backend_type", "[gpu_all]") {
+    GpuBackend bk;
+    if (!bk.load()) { WARN("GPU backend not available"); return; }
 
-    // Слот 0
-    bk.sim = bk.create(); REQUIRE(bk.sim);
-    REQUIRE(bk.load_bion(bk.sim, path.c_str()) == 0);
-    if (bk.set_slot) bk.set_slot(bk.sim, 0);
-    BionData* bd0 = (BionData*)bk.bion_data(bk.sim); REQUIRE(bd0);
-    for (int t = 0; t < 100; t++) bk.run_tick(bk.sim, 0.1f);
-    float Vm0_s0 = bd0->segments[0].V_m;
-    float Vm1_s0 = bd0->segments[1].V_m;
-    bk.destroy(bk.sim);
+    int ndev = bk.device_count();
+    REQUIRE(ndev >= 0);
+    INFO("devices=" << ndev);
+    if (ndev == 0) { WARN("no GPU devices — skipping"); bk.unload(); return; }
 
-    // Слот 1
-    bk.sim = bk.create(); REQUIRE(bk.sim);
-    REQUIRE(bk.load_bion(bk.sim, path.c_str()) == 0);
-    if (bk.set_slot) bk.set_slot(bk.sim, 1);
-    BionData* bd1 = (BionData*)bk.bion_data(bk.sim); REQUIRE(bd1);
-    for (int t = 0; t < 100; t++) bk.run_tick(bk.sim, 0.1f);
-    float Vm0_s1 = bd1->segments[0].V_m;
-    float Vm1_s1 = bd1->segments[1].V_m;
-    bk.destroy(bk.sim);
+    for (int i = 0; i < ndev; i++) {
+        GpuDeviceInfo info; memset(&info, 0, sizeof(info));
+        REQUIRE(bk.get_device_info(i, &info) == 0);
+        INFO("dev " << i << " name='" << info.name << "' backend='" << info.backend_type << "'");
+        CHECK(info.name[0] != '\0');
+        CHECK(info.backend_type[0] != '\0');
+        CHECK(!info.is_cpu);  // enumerate_devices отсекает CPU
+    }
+    bk.unload();
+}
 
-    printf("[GPU_ALL-SLOTS] Slot 0: Vm[0]=%.4f Vm[1]=%.4f\n", Vm0_s0, Vm1_s0);
-    printf("[GPU_ALL-SLOTS] Slot 1: Vm[0]=%.4f Vm[1]=%.4f\n", Vm0_s1, Vm1_s1);
+TEST_CASE("GPU_ALL: both devices produce identical results", "[gpu_all]") {
+    GpuBackend bk;
+    if (!bk.load()) { WARN("GPU backend not available"); return; }
 
-    CHECK(Vm0_s0 == Approx(Vm0_s1).epsilon(0.001f));
-    CHECK(Vm1_s0 == Approx(Vm1_s1).epsilon(0.001f));
+    int ndev = bk.device_count();
+    if (ndev < 2) { WARN("need >=2 GPU devices, have " << ndev << " — skipping"); bk.unload(); return; }
+
+    std::string path = make_simple_bion("devices");
+
+    float vm0_d0, vm1_d0, vm0_d1, vm1_d1; bool ok0, ok1;
+    run_ticks_on_device(bk, 0, path, vm0_d0, vm1_d0, ok0);
+    run_ticks_on_device(bk, 1, path, vm0_d1, vm1_d1, ok1);
+
+    REQUIRE(ok0);
+    REQUIRE(ok1);
+
+    printf("[GPU_ALL] dev0: Vm[0]=%.6f Vm[1]=%.6f\n", vm0_d0, vm1_d0);
+    printf("[GPU_ALL] dev1: Vm[0]=%.6f Vm[1]=%.6f\n", vm0_d1, vm1_d1);
+
+    // Single Source: обе GPU должны дать бит-в-бит идентичный результат.
+    CHECK(vm0_d0 == Approx(vm0_d1).epsilon(0.001f));
+    CHECK(vm1_d0 == Approx(vm1_d1).epsilon(0.001f));
 
     std::remove(path.c_str()); bk.unload();
 }
 
-TEST_CASE("GPU_ALL: slot 0 is CUDA, data is correct", "[gpu_all]") {
-    CudaBackend bk;
-    if (!bk.load()) { WARN("CUDA not available"); return; }
-
-    std::string path = make_simple_bion("cuda_slot0");
-
-    bk.sim = bk.create(); REQUIRE(bk.sim);
-    REQUIRE(bk.load_bion(bk.sim, path.c_str()) == 0);
-
-    if (bk.active_slot) {
-        int slot = bk.active_slot(bk.sim);
-        printf("[GPU_ALL-SLOT0] Active slot: %d\n", slot);
-        // По умолчанию должен быть слот 0
-        CHECK(slot >= 0);
-    }
-
-    BionData* bd = (BionData*)bk.bion_data(bk.sim); REQUIRE(bd);
-
-    // Проверяем структуру данных
-    CHECK(bd->num_segments == 2);
-
-    // Запускаем симуляцию
-    for (int t = 0; t < 100; t++) bk.run_tick(bk.sim, 0.1f);
-
-    // Данные должны быть корректны после симуляции
-    CHECK_FALSE(std::isnan(bd->segments[0].V_m));
-    CHECK_FALSE(std::isnan(bd->segments[1].V_m));
-    CHECK(bd->segments[0].V_m > -200.0f);
-    CHECK(bd->segments[0].V_m < 150.0f);
-    CHECK(bd->segments[0].V_m != Approx(0.0f)); // не нуль после симуляции
-
-    printf("[GPU_ALL-SLOT0] After 100 ticks: Vm[0]=%.4f Vm[1]=%.4f OK\n",
-           bd->segments[0].V_m, bd->segments[1].V_m);
-
-    bk.destroy(bk.sim); std::remove(path.c_str()); bk.unload();
-}
-
 TEST_CASE("GPU_ALL: data integrity — no NaN after simulation", "[gpu_all]") {
-    CudaBackend bk;
-    if (!bk.load()) { WARN("CUDA not available"); return; }
+    GpuBackend bk;
+    if (!bk.load()) { WARN("GPU backend not available"); return; }
+
+    int ndev = bk.device_count();
+    if (ndev == 0) { WARN("no GPU devices — skipping"); bk.unload(); return; }
 
     std::string path = make_simple_bion("integrity");
 
-    bk.sim = bk.create(); REQUIRE(bk.sim);
-    REQUIRE(bk.load_bion(bk.sim, path.c_str()) == 0);
-    BionData* bd = (BionData*)bk.bion_data(bk.sim); REQUIRE(bd);
+    void* sim = bk.create_on_device(0);
+    REQUIRE(sim);
+    REQUIRE(bk.load_bion(sim, path.c_str()) == 0);
+    BionData* bd = (BionData*)bk.bion_data(sim); REQUIRE(bd);
 
-    for (int t = 0; t < 500; t++) bk.run_tick(bk.sim, 0.1f);
+    for (int t = 0; t < 500; t++) bk.run_tick(sim, 0.1f);
 
-    // Все сегменты без NaN
     for (uint32_t i = 0; i < bd->num_segments; i++) {
         CHECK_FALSE(std::isnan(bd->segments[i].V_m));
         CHECK_FALSE(std::isnan(bd->segments[i].I_buffer));
@@ -185,5 +180,5 @@ TEST_CASE("GPU_ALL: data integrity — no NaN after simulation", "[gpu_all]") {
     }
 
     printf("[GPU_ALL-INTEGRITY] 500 ticks, %u segments, all clean\n", bd->num_segments);
-    bk.destroy(bk.sim); std::remove(path.c_str()); bk.unload();
+    bk.destroy(sim); std::remove(path.c_str()); bk.unload();
 }

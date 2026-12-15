@@ -28,7 +28,7 @@ static double connexin_cx43_current_impl(Modifier* m, Segment* s, float dt) {
 
     float camkii_act = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == 82) camkii_act = s->modifiers[j].state[0]; // MOD_CAMKII
+        if (seg_modifier(s, j).type == 82) camkii_act = seg_modifier(s, j).state[0]; // MOD_CAMKII
 
     double p_target = camkii_act * 0.6f + m->state[6] * 0.3f;
     m->state[1] += (p_target - m->state[1]) * dt / 5000.0f;

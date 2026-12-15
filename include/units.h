@@ -188,6 +188,33 @@
 #define AMPA_TAU_RISE_MS  0.5f
 #define AMPA_TAU_DECAY_MS 3.0f
 
+// GluRIIA (220): NMJ постсинаптический дрозофилы — катионный Ca²⁺-проницаемый (Chang 1994:
+// P_Ca/P_Na=9.55, P_Mg/P_Na=2.31, P_Cl/P_Na<0.04). γ=150 пС (140–170, эмбр. миотубы).
+// Медленная деактивация τd=191 мс (DiAntonio 1999, GluRIIA vs GluRIIB ~2 мс). E_rev≈0 (катионный).
+#define GLURIIA_GAMMA_PS      150.0f
+#define GLURIIA_P_NA_RATIO    0.09f   // норм. 1/11.55 (P_Ca/P_Na=9.55)
+#define GLURIIA_P_K_RATIO     0.09f
+#define GLURIIA_P_CA_RATIO    0.82f   // норм. 9.55/11.55
+#define GLURIIA_EC50_REL      0.5f    // глутамат (отн. ед.; точная EC50 не опубликована)
+#define GLURIIA_TAU_RISE_MS   1.0f
+#define GLURIIA_TAU_DECAY_MS  191.0f  // GluRIIA медленная деактивация (DiAntonio 1999)
+
+// GluClα (221): глутамат-управляемый Cl⁻ (ТОРМОЗНЫЙ глутамат беспозвоночных, Cully 1996).
+// γ=80 пС (аналог Delgado 1989: субсостояния 40/80/110 пС нативной мембраны личинки).
+// Медленная десенситизация τ_desens=2.5 с (100 мкМ). E_rev=E_Cl. Активация глутаматом 100–300 мкМ.
+#define GLUCL_GAMMA_PS       80.0f
+#define GLUCL_EC50_REL       0.5f    // глутамат (отн. ед.; точная EC50 не опубликована)
+#define GLUCL_TAU_RISE_MS    3.0f
+#define GLUCL_TAU_DECAY_MS   30.0f
+#define GLUCL_TAU_DESENS_MS  2500.0f  // 2.5 с (медленная десенситизация)
+
+// HisCl2/Ort (HCLA, 222): гистамин-управляемый Cl⁻ — быстрый тормозной синапс фоторецептор→LMC.
+// γ=40 пС (субсостояния 25/40/60, Pantazis 2008 PMID 18632929). E_rev=E_Cl. Гистамин EC50 0.87–1.2 мкМ.
+#define HISCL_GAMMA_PS       40.0f
+#define HISCL_EC50_REL       0.5f    // гистамин (отн. ед.)
+#define HISCL_TAU_RISE_MS    1.0f
+#define HISCL_TAU_DECAY_MS   20.0f
+
 // NMDA (9) — GluN1/GluN2A-содержащий (ВЗРОСЛЫЙ, быстрая деактивация): P_Ca/P_Na ≈ 10.6,
 // P_K/P_Na ≈ 1 (Mayer & Westbrook 1987). Mg²⁺-блок (Woodhull). Изоформа GluN2B — ниже (тип 194).
 #define NMDA_P_NA_RATIO   0.08f   // норм. 1/12.6
@@ -242,7 +269,7 @@
 #define NICOTINIC_A4B2_P_NA_RATIO   0.48f
 #define NICOTINIC_A4B2_P_K_RATIO    0.48f
 #define NICOTINIC_A4B2_P_CA_RATIO   0.04f
-#define NICOTINIC_A4B2_EC50_REL     0.5f    // относительные (задача #20)
+#define NICOTINIC_A4B2_EC50_REL     12.7f   // 19 µM (Rosenthal & Yuan 2021, дрозофила; 1 rel = 1.5 µM)
 #define NICOTINIC_A4B2_TAU_RISE_MS  1.0f
 #define NICOTINIC_A4B2_TAU_DECAY_MS 10.0f
 
@@ -351,6 +378,33 @@
 #define PKC_K_DAG            0.1f    // PKC K_d DAG (норм.)
 #define PKC_K_CA_MM          0.0005f // PKC K_d Ca²⁺ (мМ = 0.5 µM, C2-домен классической PKC)
 #define PKC_KV7_INHIBIT      0.8f    // PKC подавляет M-ток (до −80%, фосфорилирование KCNQ)
+
+// ── Метаботропный GC → cGMP → PKG (рецепторная гуанилатциклаза, EH/ITP — #153) ──
+// Зеркало cAMP/PKA: рецепторная GC (EHR/Gyc76C) катализирует GTP→cGMP напрямую (без G-белка).
+// PKG — аналог PKA. Субстрат GTP поддерживается из ATP через нуклеозиддифосфаткиназу (NDPK).
+#define CGMP_BASAL_UM       0.01f   // базальный [cGMP] µM (ниже cAMP)
+#define CGMP_CEILING_UM     10.0f   // потолок [cGMP] µM
+#define GC_KM_GTP_MM        0.1f    // GC K_m(GTP) мМ (GTP ~ ATP через NDPK)
+#define GC_BASAL            0.05f   // конститутивная GC-активность
+#define GC_VMAX_UM_PER_S    1.0f    // GC V_max µM/с (калибровка × density)
+#define CGMP_PDE_KM_UM      2.0f    // cGMP-PDE (PDE5/6) K_m(cGMP) µM
+#define CGMP_PDE_VMAX_PER_S 1.0f    // cGMP-PDE V_max µM/с
+#define PKG_EC50_CGMP_UM    0.15f   // PKG EC50(cGMP) µM (PKG-I ~0.1-0.5)
+#define PKG_HILL            1.7f    // PKG Hill (2 cGMP/рег. субъед.)
+#define GC_TAU_ACT_MS       70.0f   // GC-активация лигандом (~70мс)
+#define GC_TAU_DEACT_MS     1500.0f // GC-деактивация
+#define GC_TAU_DESENS_MS    70000.0f// десенситизация
+#define GC_DESENS_DEPTH     0.8f    // глубина десенситизации
+
+// ── RTK (рецепторная тирозин-киназа): InR→PI3K→Akt, Torso→Ras→MAPK/ERK (#153) ──
+// Медленные (мин-часы) ростовые/развитийные каскады — НЕ ms-шкала GPCR.
+#define RTK_TAU_ACT_MS       5000.0f   // RTK активация (димеризация+аутофосфорилирование) ~5с
+#define RTK_TAU_DEACT_MS     60000.0f  // RTK деактивация (дефосф./эндоцитоз) ~60с
+#define RTK_TAU_DESENS_MS    600000.0f // десенситизация ~10 мин
+#define AKT_TAU_ACT_MS       30000.0f  // Akt фосфорилирование (PI3K→PIP3→PDK1) ~30с
+#define AKT_TAU_DEACT_MS     300000.0f // Akt дефосфорилирование (PP2A) ~5 мин
+#define ERK_TAU_ACT_MS       60000.0f  // ERK фосфорилирование (Ras→Raf→MEK) ~60с
+#define ERK_TAU_DEACT_MS     300000.0f // ERK дефосфорилирование ~5 мин
 #define PKC_KV12_INHIBIT     0.8f    // PKC подавляет Kv1.2 (mGluR1→Gq→PKC→тирозин-фосфорилирование→эндоцитоз)
 #define DTX_IC50_KV11        2.0f    // α-дендротоксин IC50 Kv1.1 (нМ, GtoPdb)
 #define DTX_IC50_KV12        5.0f    // α-дендротоксин IC50 Kv1.2 (нМ)
@@ -365,6 +419,7 @@
 #define TTX_IC50_NAV16       5.0f    // TTX IC50 Nav1.6 (нМ)
 #define TTX_IC50_NAV12       10.0f   // TTX IC50 Nav1.2 (нМ)
 #define PKA_PKC_INHIBIT_NAV16 0.2f   // PKA/PKC ингибиция Nav1.6 (слабая — нет Ser573)
+#define NAV16_P38_K           1.5f   // p38 MAPK → Ser553 → Nedd4-2 → эндоцитоз Nav1.6: density_scale=1/(1+k·p38), до −60%
 #define PKA_PKC_INHIBIT_NAV12 0.7f   // PKA/PKC ингибиция Nav1.2 (сильная — Ser573)
 #define TERTIAPINQ_IC50_GIRK     8.0f    // tertiapin-Q IC50 GIRK (нМ)
 #define GLIBENCLAMIDE_IC50_KATP  3.0f    // глибенкламид IC50 KATP (нМ)

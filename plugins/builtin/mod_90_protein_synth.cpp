@@ -20,8 +20,8 @@ static double protein_synth_current_impl(Modifier* m, Segment* s, float dt) {
     // Read mTORC1 from same segment
     float mtorc1 = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_MTORC1)
-            mtorc1 = s->modifiers[j].state[0];
+        if (seg_modifier(s, j).type == MOD_MTORC1)
+            mtorc1 = seg_modifier(s, j).state[0];
 
     // mTORC1 -> S6K1
     m->state[1] += (mtorc1 - m->state[1]) * dt / tau_s6k;

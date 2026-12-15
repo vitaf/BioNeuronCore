@@ -12,7 +12,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double nak_pump_current(Modifier* m, Segment* s, float dt);
+extern double nak_pump_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V, float Na_i, float K_o, float ATP) {
     Segment s = {};
@@ -27,8 +27,8 @@ static Segment make_seg(float V, float Na_i, float K_o, float ATP) {
     s.extra_ions[ION_CL] = 130.0f;
     s.ATP_level = ATP;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_PUMP_NAK;
-    s.modifiers[0].density = 1000.0f;   // молекул/µm² (литературная плотность сомы)
+    seg_modifier(&s, 0).type = MOD_PUMP_NAK;
+    seg_modifier(&s, 0).density = 1000.0f;   // молекул/µm² (литературная плотность сомы)
     s.modifier_count = 1;
     return s;
 }
@@ -80,7 +80,7 @@ TEST_CASE("PUMP_NAK: v_norm — ATP-зависимость (нет ATP = нет 
 
 TEST_CASE("PUMP_NAK: ток гиперполяризующий (возврат отрицательный)", "[pump_nak]") {
     Segment s = make_seg(-70.0f, 15.0f, 5.0f, 1.0f);
-    float I = nak_pump_current(&s.modifiers[0], &s, 0.1f);
+    float I = nak_pump_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     INFO("I_pump=" << I);
     REQUIRE(I < 0.0f);   // электрогенный +1 наружу → гиперполяризация
 }
@@ -94,7 +94,7 @@ TEST_CASE("PUMP_NAK: стехиометрия 3 Na⁺ наружу : 2 K⁺ вн
     float ATP0  = s.ATP_level;
 
     // Большой dt: транспорт ионов накапливается (за один тик он ниже точности float).
-    nak_pump_current(&s.modifiers[0], &s, 1000.0f);
+    nak_pump_current(&seg_modifier(&s, 0), &s, 1000.0f, &g_soa);
 
     float dNa_i = s.intra_ions[ION_NA] - Na_i0;   // < 0 (Na наружу)
     float dK_i  = s.intra_ions[ION_K]  - K_i0;    // > 0 (K внутрь)

@@ -10,20 +10,21 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double nmda_current(Modifier* m, Segment* s, float dt);
+extern double nmda_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
+static uint32_t g_test_mod_off = 0;
 static Segment make_seg(float V, float glu) {
-    Segment s = {};
+    Segment s = {}; s.mod_offset = g_test_mod_off; g_test_mod_off += 4;
     s.V_m = V;
     s.intra_ions[ION_NA] = 15.0f; s.extra_ions[ION_NA] = 140.0f;   // мМ
     s.intra_ions[ION_K]  = 140.0f; s.extra_ions[ION_K] = 4.0f;
     s.intra_ions[ION_CA] = 0.0001f; s.extra_ions[ION_CA] = 2.0f;
     s.intra_ions[ION_CL] = 5.0f; s.extra_ions[ION_CL] = 130.0f;
-    s.neurotransmitter[NT_GLUTAMATE] = glu;
+    seg_neuro_nt(&s, NT_GLUTAMATE) = glu;
     s.ATP_level = 1.0f;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_NT_RECEPTOR_NMDA;
-    s.modifiers[0].density = 1.0f;
+    seg_modifier(&s, 0).type = MOD_NT_RECEPTOR_NMDA;
+    seg_modifier(&s, 0).density = 1.0f;
     s.modifier_count = 1;
     return s;
 }
@@ -34,8 +35,8 @@ TEST_CASE("NMDA: Mg²⁺-блок снимается при деполяриза
 
     float I_neg = 0.0f, I_pos = 0.0f;
     for (int i = 0; i < 20; i++) {
-        I_neg = nmda_current(&s_neg.modifiers[0], &s_neg, 1.0f);
-        I_pos = nmda_current(&s_pos.modifiers[0], &s_pos, 1.0f);
+        I_neg = nmda_current(&seg_modifier(&s_neg, 0), &s_neg, 1.0f, &g_soa);
+        I_pos = nmda_current(&seg_modifier(&s_pos, 0), &s_pos, 1.0f, &g_soa);
     }
 
     INFO("I(-70)=" << I_neg << " I(+40)=" << I_pos);
@@ -50,8 +51,8 @@ TEST_CASE("NMDA: Ca²⁺-проницаемость — E_rev > 0", "[nmda]") {
 
     float I_zero = 0.0f, I_pos = 0.0f;
     for (int i = 0; i < 20; i++) {
-        I_zero = nmda_current(&s_zero.modifiers[0], &s_zero, 1.0f);
-        I_pos  = nmda_current(&s_pos.modifiers[0],  &s_pos,  1.0f);
+        I_zero = nmda_current(&seg_modifier(&s_zero, 0), &s_zero, 1.0f, &g_soa);
+        I_pos  = nmda_current(&seg_modifier(&s_pos, 0),  &s_pos,  1.0f, &g_soa);
     }
 
     INFO("I(0)=" << I_zero << " I(+40)=" << I_pos);
@@ -63,7 +64,7 @@ TEST_CASE("NMDA: без глутамата ток ≈ 0", "[nmda]") {
     Segment s = make_seg(-70.0f, 0.0f);
     float I = 0.0f;
     for (int i = 0; i < 20; i++) {
-        I = nmda_current(&s.modifiers[0], &s, 1.0f);
+        I = nmda_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     }
     REQUIRE(fabsf(I) < 1e-3f);
 }

@@ -241,7 +241,7 @@
 #define MOD_TMC1                        190   // TMC1/TMC2 MET канал стереоцилий: γ 50–110 пС, P_Ca/P_Na≈3.8, адаптация Ca²⁺/myosin (Pan 2013)
 #define MOD_CAV33                       191   // Cav3.3 (CACNA1I) T-type Ca²⁺: γ 11 пС, V½_m=−43.8, самая медленная кинетика (Perez-Reyes 2003)
 #define MOD_ROD_PHOTOTRANSDUCTION      192   // Родопсин фотокаскад (палочка): свет→R*→Gt→PDE→cGMP↓→CNG закрытие (гиперполяр.)
-#define MOD_NAV12DEV                   193   // Nav1.2 developmental (Scn2a) — тадпольный аксональный Na⁺: V½_акт −23/инакт −35, m³h (Ribera & Spitzer)
+#define MOD_NAV12DEV                   193   // Nav1.2 developmental (Scn2a) — тадпольный аксональный Na⁺: V½_акт −16 (Xenopus, O'Dowd/Lockery & Spitzer 1988) / инакт −45 (баланс single-spike), m³h
 #define MOD_NT_RECEPTOR_NMDA_2B         194   // GluN1/GluN2B-содержащий NMDA (эмбриональный, медленная деактивация τ_decay ~150 мс) — Xenopus dIN, см. NMDA_GluN2A_GluN2B.md
 #define MOD_NAP_TADPOLE                195   // NaP-tadpole (Nav1.2-persistent): персистентный Na⁺ dIN, активация V½=−25 (Svensson 2017), без h, GHK
 #define MOD_KV21                       196   // Kv2.1 (KCNB1) медленный delayed rectifier K⁺ (I_Ks): V½_акт=0, U-type инактивация, TEA IC50=10 мМ, γ=8 пС — single-spike dIN
@@ -260,7 +260,50 @@
 #define MOD_KCA31                      209   // KCa3.1 (KCNN4/SK4) Ca²⁺-активируемый K⁺: γ=25 пС, EC50 188 нМ, voltage-independent, TRAM-34 20 нМ
 #define MOD_TRPC3                      210   // TRPC3 неселективный катионный: γ=60 пС, P_Ca:P_Na=1.62, DAG-активируемый, Pyr3 0.7 µM
 #define MOD_TRPM7                      211   // TRPM7 chanzyme: γ=40 пС, P_Ca/P_Na=0.34, Mg²⁺-ингибируемый (0.7 мМ), NS8593 1.6 µM
-#define MOD_TYPE_COUNT                 212
+// ── Рост отростков (задача C) — growth cone + guidance (2026-11-20) ──
+#define MOD_DCC                        213   // DCC netrin-1 рецептор: гейтирует TRPC3 (Ca²⁺-вток), притяжение (Keino-Masu 1996)
+#define MOD_NEUROPILIN1                214   // Neuropilin-1: Sema3A лиганд-связывающий (Kolodkin 1997)
+#define MOD_PLEXINA4                   215   // Plexin-A4: Sema3A ко-рецептор, Rac1↓/RhoA↑ → коллапс (Takahashi 1999)
+#define MOD_GROWTH_CONE                216   // Growth cone: tip_Ca микродомен + steering + elongation (Zheng 2000)
+// ── Дрозофила (фаза 2) — честные модификаторы aCC/MN1-Ib (2026-12-01) ──
+#define MOD_PARA_NA                    217   // para (DmNav) transient Na⁺ дрозофилы: m³h, O'Dowd & Aldrich 1988, γ=18 пС (VGSC-аналог, unitary нет)
+#define MOD_SHAB                       218   // Shab (Kv2) медленный delayed-rectifier K⁺ (I_Ks): m⁴ без инакт., Tsunoda & Salkoff 1995, γ=11 пС
+#define MOD_PARA_NAP                   219   // para persistent Na⁺ (DmNav10): m¹ без h, O'Dowd & Aldrich 1988, γ=18 пС
+#define MOD_GLURIIA                    220   // GluRIIA (NMJ постсинаптический дрозофилы): катионный Ca²⁺-проницаемый (P_Ca/P_Na=9.55), γ=150 пС, τd=191 мс
+#define MOD_GLUCL                      221   // GluClα (Cully 1996): глутамат-управляемый Cl⁻ (тормозный глутамат беспозвоночных), γ=80 пС, τ_desens=2.5 с
+#define MOD_HISCL                      222   // HisCl2/Ort (HCLA): гистамин-управляемый Cl⁻ (быстрый тормозной, фоторецептор→LMC), γ=40 пС
+#define MOD_EAG                        223   // eag (KCNH, ether-à-go-go): K⁺-канал, V½=−34, k=11.3, γ=2 пС (низкая)
+#define MOD_OCTB1R                     224   // Octβ1R (октопамин β1-рецептор): Gs→cAMP (Balfanz 2005), EC50 30 нМ
+#define MOD_TYRR                       225   // TyrR (тирамин-рецептор): Gi→cAMP↓ (Saudou 1990), EC50 1.25 мкМ
+#define MOD_RHODOPSIN                  226   // Rh1 (родопсин дрозофилы): свет-гейт Gq-рецептор → PLC→DAG→TRP/TRPL (фототрансдукция)
+#define MOD_TRP                        227   // TRP: DAG-гейт Ca²⁺-селективный канал фототрансдукции (P_Ca:P_Na≈40:1, γ=56.8 пС унитарный)
+#define MOD_TRPL                       228   // TRPL: DAG-гейт неселективный катионный канал (P_Ca:P_Na≈5:1, γ=49 пС унитарный)
+#define MOD_ORCO                       229   // Orco (Or83b): одорант-гейт неселективный катионный канал (γ~25 пС, Sato 2008)
+#define MOD_NOMPC                      230   // NOMPC (TRPN1): механочувствительный катионный канал хордотональных органов
+#define MOD_GR                         231   // Gr (gustatory receptor): вкус-гейт неселективный катионный канал терминального органа
+// Нейропептидные GPCR личинки дрозофилы (#153)
+#define MOD_NPFR                       232   // NPFR (neuropeptide F-рецептор, CG1147): Gi/o → cAMP↓ (Garczynski 2002; Johnson 2003)
+#define MOD_DMSR1                      233   // DmsR-1 (миосупрессин-рецептор, CG8985): Gi/o → cAMP↓ (Egerod 2003 PMID 12907701)
+#define MOD_DMSR2                      234   // DmsR-2 (миосупрессин-рецептор, CG13803): Gi/o → cAMP↓
+#define MOD_CRZR                       235   // CrzR (corazonin-рецептор, CG10698): Gq → IP3+DAG (Park 2002; Johnson 2003)
+#define MOD_PK2R1                      236   // PK2-R1 (pyrokinin-2-рецептор, CG8784): Gq → IP3+DAG (гомология NMU-клана)
+#define MOD_PK2R2                      237   // PK2-R2 (pyrokinin-2-рецептор, CG8795): Gq → IP3+DAG
+#define MOD_CAPAR                       238   // CapaR (CAPA-рецептор, CG14575): Gq → IP3+DAG (Iversen 2002 PMID 12459185)
+#define MOD_DH44R1                      239   // DH44-R1 (diuretic hormone 44 рецептор, CG8422): Gs → cAMP↑ (Johnson 2004)
+#define MOD_DH44R2                      240   // DH44-R2 (CG12370): Gs → cAMP↑ (Hector 2009)
+#define MOD_DH31R                       241   // DH31-R (CG17415): Gs → cAMP↑ (Johnson 2005)
+// Нейропептидные рецепторные гуанилатциклазы (GC → cGMP → PKG) — личинка (#153)
+#define MOD_CGMP_PKG                    242   // пул cGMP/PKG (аналог MOD_CAMP_PKA)
+#define MOD_EHR                         243   // EHR (eclosion hormone-рецептор, CG10738): рецепторная GC → cGMP (PLOS Genet 2025)
+#define MOD_ITPR                        244   // ITP-рецептор (Gyc76C): рецепторная GC → cGMP (Gera 2025 eLife)
+// Нейропептидные RTK (рецепторные тирозин-киназы) — личинка (#153)
+// state[0]=аутофосфорилирование RTK, state[1]=нисходящая киназа (фосфо-Akt / фосфо-ERK).
+#define MOD_INR                         245   // InR (инсулиновый рецептор, CG18402): RTK → IRS/Chico → PI3K → Akt (Brogiolo 2001)
+#define MOD_TORSO                       246   // Torso (CG1389): RTK → Ras/Raf → MAPK/ERK (Rewitz 2009)
+#define MOD_NAVB4                       247   // NaVβ4 (β4-субъединица Nav1.6): углубляет инактивацию (аксон/AIS) + resurgent
+#define MOD_ANKG                        248   // Ankyrin-G (ANK3): якорит Nav1.6 в AIS/узлы (кластеризация) + подавляет persistent-ток
+#define MOD_P38_MAPK                    249   // p38 MAPK: Ser553→Nedd4-2→эндоцитоз Nav1.6 (снижение плотности, не гейтинг)
+#define MOD_TYPE_COUNT                 250
 
 // Ионы
 #define ION_NA   0
@@ -307,9 +350,33 @@ static const IonInfo ION_INFO[ION_MAX] = {
 #define NT_NICOTINE        13   // никотин для β2-nAChR
 #define NT_CAPSAICIN       14   // капсаицин — экзогенный агонист TRPV1
 #define NT_COUNT           15
+// Дрозофильные NT — регистрируются динамически через register_neurotransmitter (индексы 15-30).
+#define NT_OCTOPAMINE      15
+#define NT_TYRAMINE        16
+// Нейропептиды личинки дрозофилы (#153) — порядок совпадает с register_neurotransmitter в nt_registry.cpp.
+#define NT_NPF             17
+#define NT_DMS             18
+#define NT_HUGIN_PK        19
+#define NT_CRZ             20
+#define NT_CAPA1           21
+#define NT_CAPA2           22
+#define NT_DH44            23
+#define NT_DH31            24
+#define NT_DILP2           25
+#define NT_DILP3           26
+#define NT_DILP5           27
+#define NT_PTTH            28
+#define NT_EH              29
+#define NT_ITP             30
 
 // Гены (ядро клетки) — пластичность + ТФ + ионные каналы + везикулярные белки
-#define GENE_COUNT 57
+#define GENE_COUNT 68   // число ИЗВЕСТНЫХ генов (enum GENE_* 0..67) — для инициализации пула
+#define MAX_GENES 128   // размер разреженного пула генов (запас): новые GENE_* без смены sizeof(Nucleus)
+
+// Адгезия синаптогенеза (задача B): neurexin×neuroligin транссинаптическое связывание
+#define ADHESION_REACH_UM  5.0f   // радиус досягаемости конуса роста (мкм)
+#define ADHESION_K2D       0.36f  // 2D аффинность neurexin×neuroligin (мкм⁻², из K_D=30нМ Comoletti 2003, δ=20нм)
+#define ADHESION_AREA_UM2  0.1f   // площадь контакта (мкм², ~0.1 μm² = синаптический шипик)
 // Пластичность (0-19, без изменений)
 #define GENE_CREB        0
 #define GENE_CFOS        1
@@ -372,6 +439,19 @@ static const IonInfo ION_INFO[ION_MAX] = {
 #define GENE_KCNN4        54   // KCa3.1 (SK4/IK): Ca²⁺-активируемый K⁺
 #define GENE_TRPC3        55   // TRPC3: неселективный катионный (DAG)
 #define GENE_TRPM7        56   // TRPM7: chanzyme (Mg²⁺/Ca²⁺)
+// ── Синаптогенез (задача B, 2026-11-20) — адгезия + silent→AMPAR ──
+#define GENE_STARGAZIN    57   // CACNG2 (TARP γ2): AMPAR-траффикинг, стабилизация GluA1 в PSD
+#define GENE_SAP97        58   // DLG1 (MAGUK scaffold): AMPAR-экзоцитоз, синаптическая адресация
+#define GENE_NCAD         59   // CDH2 (N-cadherin): транссинаптическая адгезия, стабилизация синапса
+#define GENE_EPHRINB      60   // Ephrin-B (лиганд): обратная сигнализация, адгезия
+#define GENE_EPHB         61   // EphB (рецептор): прямое signalling, синаптогенез
+#define GENE_LRRTM2       62   // LRRTM2: синаптогенный организатор (пре-связывание neurexin)
+#define GENE_NLGN1        63   // Neuroligin-1: постсинаптическая адгезия (возбуждающие синапсы)
+// ── Рост отростков (задача C, 2026-11-20) — growth cone + guidance ──
+#define GENE_DCC          64   // DCC (netrin-1 рецептор): притяжение конуса роста (Keino-Masu 1996)
+#define GENE_NRP1         65   // Neuropilin-1 (Sema3A лиганд-связывающий): отталкивание (Kolodkin 1997)
+#define GENE_PLXNA4       66   // Plexin-A4 (Sema3A ко-рецептор): коллапс через Rac1↓/RhoA↑ (Takahashi 1999)
+#define GENE_ARP23        67   // Arp2/3 (актиновый нуклеатор): ветвление филоподий (Mullins 1998)
 
 // Типы синапсов
 #define SYNAPSE_TYPE_CHEMICAL          0
@@ -385,9 +465,7 @@ static const IonInfo ION_INFO[ION_MAX] = {
 #define MAX_PRE_AUTORECEPTORS             8
 #define MAX_POST_RECEPTORS                8
 #define MAX_INTRACONNECTIONS_PER_SEGMENT  16
-#define MAX_SYNAPSES_PER_SEGMENT          64
-#define MAX_CONSOL_EVENTS               1024
-#define MAX_NEURONS                     4096
+#define MAX_CONSOL_EVENTS               4096
 
 // Типы событий консолидации
 #define CONSOL_EVENT_NEW_SYNAPSE          0
@@ -395,6 +473,8 @@ static const IonInfo ION_INFO[ION_MAX] = {
 #define CONSOL_EVENT_DIAMETER_CHANGE      2
 #define CONSOL_EVENT_RECEPTOR_CHANGE      3
 #define CONSOL_EVENT_MODIFIER_DENSITY     4   // генная экспрессия → плотность канала
+#define CONSOL_EVENT_NEW_SEGMENT          5   // вставка сегмента (топология роста отростка)
+#define CONSOL_EVENT_REMOVE_SEGMENT       6   // удаление сегмента (элиминация/ретракция)
 
 // Физические константы
 #define FARADAY_CONST   96485.0
@@ -473,26 +553,30 @@ typedef struct {
     uint32_t neuron_id;
     Vec3     position;
     Vec3     direction;          // v4: ориентация сегмента {0,1,0} по умолчанию
-    float    length;
-    float    radius;
+    double   length;
+    double   radius;
     double   V_m;                  // double (этап 1: V_m/I_buffer → double для точности малых токов)
     double   intra_ions[ION_MAX];
     double   extra_ions[ION_MAX];
-    float    intra_nt[NT_COUNT];
-    float    neurotransmitter[NT_COUNT];
-    Modifier modifiers[MAX_MODIFIERS_PER_SEGMENT];
+    uint32_t nt_offset;          // v16: смещение NT в SoA-буфере g_nt_storage (intra_nt + neurotransmitter)
+    uint32_t mod_offset;         // v16: смещение модификаторов в SoA-буфере g_mod_storage
     uint8_t  modifier_count;
     uint8_t  segment_type;       // Studio-расширение: тип сегмента
     uint8_t  reserved1[6];       // v14: +4 байта — выравнивание I_buffer (double) на 8 (CUDA err=716)
-    float    ATP_level;
-    float    temperature;
+    double   ATP_level;
+    double   temperature;
     double   I_buffer;              // double (этап 1)
-    float    transcription_signal;  // v5: ядерный CREB/транскрипционный сигнал (0..1)
+    double   transcription_signal;  // v5: ядерный CREB/транскрипционный сигнал (0..1)
     uint32_t intra_connection_ids[MAX_INTRACONNECTIONS_PER_SEGMENT];
     uint8_t  intra_connection_count;
     uint8_t  reserved2[7];          // v14: +4 байта — sizeof(Segment) кратен 8 (массивы Segment double-выровнены)
-    float    ER_Ca2;                // v10: [Ca²⁺] в эндоплазматическом ретикулуме (mM)
+    double   ER_Ca2;                // v10: [Ca²⁺] в эндоплазматическом ретикулуме (mM)
 } Segment;
+
+// Глобальный SoA-буфер модификаторов (перезаписывается при загрузке .bion).
+extern Modifier* g_mod_storage;
+static inline Modifier&       seg_modifier(Segment* s, int idx)       { return g_mod_storage[s->mod_offset + idx]; }
+static inline const Modifier& seg_modifier(const Segment* s, int idx) { return g_mod_storage[s->mod_offset + idx]; }
 
 // Нейрон
 typedef struct {
@@ -505,7 +589,16 @@ typedef struct {
     uint8_t  reserved[3];
 } Neuron;
 
-// Ядро клетки — генная система консолидации/реконсолидации (412 байт, GENE_COUNT=46)
+// Ген — разреженная запись (как модификатор): id = GENE_* enum, activity/protein.
+typedef struct {
+    uint32_t id;          // GENE_* (0..N); новые гены = новые enum без смены sizeof
+    float    activity;    // мРНК (бывш. gene_activity)
+    float    protein;     // белок (бывш. protein_level)
+} Gene;
+
+// Ядро клетки — генная система консолидации/реконсолидации.
+// Гены РАЗРЕЖЕННЫЕ (genes[MAX_GENES] + gene_count): MAX_GENES=128 зафиксирован,
+// новые GENE_* добавляются enum-ом БЕЗ смены sizeof(Nucleus) → версия BION не меняется.
 typedef struct {
     uint32_t neuron_id;                     // offset 0 — привязка к нейрону
     uint8_t  enabled;                       // offset 4 — 0=консолидация выключена
@@ -513,16 +606,116 @@ typedef struct {
     uint8_t  _pad0[2];                      // offset 6
     uint32_t consolidation_interval_ticks;  // offset 8 — 0=глобальный default
     uint32_t last_consolidation_tick;       // offset 12
-    float    gene_activity[GENE_COUNT];     // offset 16 — мРНК (46×4=184 байта)
-    float    protein_level[GENE_COUNT];     // offset 200 — белки (46×4=184 байта)
-    float    protein_synthesis_rate;        // offset 384
-    float    pcreb_level;                   // offset 388 — кэш pCREB из CREB(79)
-    float    erk_level;                     // offset 392 — кэш pERK из MAPK_ERK(87)
-    float    nfkb_level;                    // offset 396 — кэш NF-κB из IKK_NFKB(88)
-    float    mtorc1_level;                  // offset 400 — кэш mTORC1 из MTORC1(89)
-    float    amino_acid_level;              // offset 404 — доступность аминокислот
-    uint8_t  _reserved[4];                  // offset 408 → total 412
+    uint32_t gene_offset;                   // v16: смещение генов в SoA g_gene_storage (prefix-sum)
+    uint16_t gene_count;                    // сколько генов активно
+    uint8_t  _pad1[2];
+    float    protein_synthesis_rate;
+    float    pcreb_level;                   // кэш pCREB из CREB(79)
+    float    erk_level;                     // кэш pERK из MAPK_ERK(87)
+    float    nfkb_level;                    // кэш NF-κB из IKK_NFKB(88)
+    float    mtorc1_level;                  // кэш mTORC1 из MTORC1(89)
+    float    amino_acid_level;              // доступность аминокислот
+    uint8_t  _reserved[4];
 } Nucleus;
+
+// Глобальный SoA-буфер генов (перезаписывается при загрузке .bion).
+extern Gene* g_gene_storage;
+static inline Gene&       nuc_gene(Nucleus* nc, int idx)       { return g_gene_storage[nc->gene_offset + idx]; }
+static inline const Gene& nuc_gene(const Nucleus* nc, int idx) { return g_gene_storage[nc->gene_offset + idx]; }
+
+// ── SoAStorage: device-видимый контекст SoA-буферов ──────────────────────
+// AdaptiveCpp SSCP НЕ видит runtime-присвоенные host-глобалы (g_*_storage), поэтому
+// на GPU контекст передаётся в ядра аргументом (USM), как segs/stim_data.
+typedef struct {
+    Modifier* mods;     // g_mod_storage
+    float*    nt;       // g_nt_storage
+    Gene*     genes;    // g_gene_storage
+    int       nt_count; // g_nt_count (динамическое)
+} SoAStorage;
+
+// Device-варианты аксессоров (принимают SoAStorage*). Host-версии (читают глобалы)
+// остаются выше — CPU-плагины/fallback работают как раньше.
+static inline Modifier&       seg_modifier(const SoAStorage* st, Segment* s, int idx)       { return st->mods[s->mod_offset + idx]; }
+static inline const Modifier& seg_modifier(const SoAStorage* st, const Segment* s, int idx) { return st->mods[s->mod_offset + idx]; }
+static inline Gene&       nuc_gene(const SoAStorage* st, Nucleus* nc, int idx)       { return st->genes[nc->gene_offset + idx]; }
+static inline const Gene& nuc_gene(const SoAStorage* st, const Nucleus* nc, int idx) { return st->genes[nc->gene_offset + idx]; }
+extern SoAStorage g_soa;  // host-контекст (обновляется soa_storage_sync)
+
+// Доступ к гену по id в разреженном пуле (как модификатор). NULL если гена нет.
+static inline float* gene_activity_slot(Nucleus* nc, uint32_t gene_id) {
+    for (uint16_t i = 0; i < nc->gene_count; i++)
+        if (nuc_gene(nc, i).id == gene_id) return &nuc_gene(nc, i).activity;
+    return 0;
+}
+static inline float* gene_protein_slot(Nucleus* nc, uint32_t gene_id) {
+    for (uint16_t i = 0; i < nc->gene_count; i++)
+        if (nuc_gene(nc, i).id == gene_id) return &nuc_gene(nc, i).protein;
+    return 0;
+}
+// ── Динамическая регистрация генов (гены как модификаторы) ─────────────
+// Правило регуляции: activity[g] += (Σ weight·input + offset − activity[g])·rate.
+// Данные, регистрируемые .so-плагинами — НЕ входят в Nucleus (BION не двигается).
+#define GENE_MAX_INPUTS    4
+#define GENE_MOD_MAX_GENES 2
+
+typedef enum { GENE_SRC_GENE = 0, GENE_SRC_FACTOR = 1 } GeneInputSrc;
+
+#define GENE_FACTOR_PCREB      0
+#define GENE_FACTOR_ERK        1
+#define GENE_FACTOR_NFKB       2
+#define GENE_FACTOR_MTORC1     3
+#define GENE_FACTOR_AMINO_ACID 4
+#define GENE_FACTOR_NFAT       5
+
+typedef struct {
+    uint8_t  src_type;     // GENE_SRC_GENE | GENE_SRC_FACTOR
+    uint8_t  src_id;       // GENE: gene_id; FACTOR: GENE_FACTOR_*
+    uint8_t  _pad[2];
+    float    weight;       // w
+} GeneInput;
+
+typedef struct {
+    uint16_t gene_id;      // целевой ген
+    float    rate;         // τ (множитель сходимости)
+    float    offset;       // константа (+0.3f и т.п.)
+    uint8_t  n_inputs;
+    uint8_t  _pad[3];
+    GeneInput inputs[GENE_MAX_INPUTS];
+} GeneRule;
+
+typedef struct {
+    uint16_t mod_type;                       // целевой модификатор (0 = нет маппинга)
+    uint8_t  n_genes;                        // 1 или 2
+    uint8_t  _pad;
+    uint16_t gene_ids[GENE_MOD_MAX_GENES];   // гены → protein
+    float    gene_weights[GENE_MOD_MAX_GENES]; // веса (среднее = 0.5/0.5)
+} GeneModMap;
+
+// Таблицы правил (определены в src/gene_registry.cpp). extern — чтобы
+// gene_pool_init (inline ниже) могла читать зарегистрированные гены.
+extern GeneRule   gene_rule_table[MAX_GENES];
+extern GeneModMap gene_mod_map[MAX_GENES];
+
+// Инициализировать пул: встроенные гены (0..GENE_COUNT-1) + динамически
+// зарегистрированные (gene_rule_table/gene_mod_map, id≥GENE_COUNT). Пул разреженный.
+static inline void gene_pool_init(Nucleus* nc) {
+    uint16_t n = 0;
+    for (uint16_t g = 0; g < MAX_GENES && n < MAX_GENES; g++) {
+        bool known = (g < GENE_COUNT) ||
+                     gene_rule_table[g].rate != 0.0f ||
+                     gene_mod_map[g].mod_type != 0;
+        if (!known) continue;
+        nuc_gene(nc, n).id = g;
+        nuc_gene(nc, n).activity = 0.0f;
+        nuc_gene(nc, n).protein = 0.0f;
+        n++;
+    }
+    nc->gene_count = n;
+}
+
+// Сокращённый доступ (lvalue) — для миграции плотного gene_activity[]/protein_level[] на разреженный.
+#define GENE_ACT(nc, g)  (*gene_activity_slot(nc, g))
+#define GENE_PROT(nc, g) (*gene_protein_slot(nc, g))
 
 // Внутриклеточная связь (осевой ток — Нернст-Планк, без Ом-резистора)
 typedef struct {
@@ -552,7 +745,7 @@ typedef struct {
     uint8_t  reserved3[3];
     float    release_probability;
     float    release_amount;
-    float    cleft_neurotransmitter[NT_COUNT];
+    uint32_t nt_offset;          // v16: смещение NT в SoA-буфере g_nt_storage (cleft)
     float    facilitation;
     float    depression;
     float    tau_clearance;
@@ -701,10 +894,10 @@ struct GpuDeviceInfo {
 
 // Проверки размеров для бинарной совместимости с BioNeuronStudio
 static_assert(sizeof(Modifier)            == 88,  "Modifier must be 88 bytes (v13: density/state double)");
-static_assert(sizeof(Segment)             == 3216, "Segment must be 3216 bytes (v14: I_buffer 8-aligned)");
-static_assert(sizeof(Synapse)             == 1568, "Synapse must be 1568 bytes (v14: post_receptors 8-aligned)");
+static_assert(sizeof(Segment)             == 312,  "Segment must be 312 bytes (v16: NT+моды → SoA offset; length/radius/ATP/temp/transcription/ER_Ca2 double)");
+static_assert(sizeof(Synapse)             == 1512, "Synapse must be 1512 bytes (v16: NT → SoA nt_offset)");
 static_assert(sizeof(IntraConnection)     == 16,  "IntraConnection must be 16 bytes (v9: +_pad)");
 static_assert(sizeof(Neuron)              == 24,  "Neuron must be 24 bytes");
-static_assert(sizeof(Nucleus)             == 500, "Nucleus must be 500 bytes (GENE_COUNT=57)");
+static_assert(sizeof(Nucleus)             == 52,   "Nucleus must be 52 bytes (v16: гены → SoA gene_offset)");
 static_assert(sizeof(ConsolidationEvent)  == 36,  "ConsolidationEvent must be 36 bytes");
 static_assert(sizeof(NetworkHeader)       == 100, "NetworkHeader must be 100 bytes (v10: +file_sz fields)");

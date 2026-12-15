@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "kernel_dispatch.h"
 #include "plugin_manager.h"
@@ -51,8 +52,8 @@ int main() {
     seg.ATP_level = 0.1f;
 
     // Только K2P
-    seg.modifiers[0].type = 107; // K2P
-    seg.modifiers[0].density = 0.03f;
+    seg_modifier(&seg, 0).type = 107; // K2P
+    seg_modifier(&seg, 0).density = 0.03f;
     seg.modifier_count = 1;
 
     float C_m = 4.0f * PI * seg.radius * seg.radius * 0.01f; // биофизическая
@@ -78,8 +79,8 @@ int main() {
     float prev_Vm = -65.0f;
     for (int t = 0; t < 10; t++) {
         // ДО тика: вызываем K2P напрямую для сравнения
-        seg.modifiers[0].state[7] = 4.0f * PI * seg.radius * seg.radius;
-        float direct_I = k2p_leak_current(&seg.modifiers[0], &seg, 0.1f);
+        seg_modifier(&seg, 0).state[7] = 4.0f * PI * seg.radius * seg.radius;
+        float direct_I = k2p_leak_current(&seg_modifier(&seg, 0), &seg, 0.1f, &g_soa);
         float direct_dV = direct_I / C_m * 0.1f;
 
         core_run_tick(&seg, 1, nullptr, 0, nullptr, 0, 0,

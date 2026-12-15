@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "plugin_manager.h"
 
 TEST_CASE("plugin_get_count returns 0 initially", "[plugin_manager]") {

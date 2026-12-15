@@ -23,7 +23,7 @@ static double trpv1_current_impl(Modifier* m, Segment* s, float dt) {
     float f_T = 1.0f / (1.0f + expf((TRPV1_T_THRESHOLD_C - s->temperature) / TRPV1_T_SLOPE_C));
 
     // Капсаиновая активация.
-    float cap = s->neurotransmitter[NT_CAPSAICIN];
+    float cap = seg_neuro_nt(s, NT_CAPSAICIN);
     if (cap < 0.0f) cap = 0.0f;
     float f_cap = cap / (cap + TRPV1_EC50_CAP_REL);
 

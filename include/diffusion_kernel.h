@@ -10,6 +10,7 @@
 
 #pragma once
 #include "run_tick_common.h"   // segment_capacitance, NP_*, DIFF_*
+#include "modifier_helpers.h"  // seg_intra_nt/seg_neuro_nt (SoA-ready NT accessor)
 #include <vector>
 #include <algorithm>
 #include <cstdio>
@@ -21,22 +22,8 @@
 // Дискретно: (g_bath,i + Σ_j g_e,ij)·φ_i − Σ_j g_e,ij·φ_j = −I_m,i.
 // g_bath = σ_e·A/d_bath (связь с bath/землёй), g_e,ij = σ_e·area_conn/dist (внеклеточный зазор).
 // Источник I_m,i = segments[i].I_buffer (суммарный мембранный ток, шаг 1).
-#define SIGMA_E_FACTOR 3.612f   // F²/(RT)·1e3 → σ_e[пА/(мВ·мкм)] из Σ z²·D[мкм²/мс]·c[мМ]
-#define NP_JACOBI_ITER 50       // Якоби-итерации полу-неявного осевого V_m-уравнения
-#define D_BATH_UM      1.0f    // характерное расстояние до bath (мкм) — калибровка этап 6 (было 10, NaN-фикс: сильнее заземление)
-#define PHI_E_ITER     50       // Якоби-итерации (граф сегментов)
-
-// Bath-релаксация концентраций extra_ions к физиологическому резервуару (CSF/кровь).
-// Внеклетка = бесконечный резервуар, держит [Na]=140, [K]=3, [Cl]=130, [Ca]=1.2, [Mg]=1.
-// Без этого extra-ионы дрейфуют к заряд-нейтральному «солевому» равновесию (~500 мМ) → runaway.
-static const float BATH_ION[ION_COUNT] = { 140.0f, 3.0f, 1.2f, 130.0f, 1.0f, 0.0f, 4.0e-5f };
-#define BATH_TAU_MS     1.0f    // время выравнивания с резервуаром (мс) — калибровка
-
-static inline float segment_area_compute(const Segment* s) {
-    if (s->segment_type == 1 || s->segment_type == 3 || s->segment_type == 4)
-        return 4.0f * PI * s->radius * s->radius;   // сома/бутон/шипик — сфера
-    return 2.0f * PI * s->radius * s->length;       // аксон/дендрит/AIS — цилиндр
-}
+// Константы (SIGMA_E_FACTOR/NP_JACOBI_ITER/D_BATH_UM/PHI_E_ITER/BATH_ION/BATH_TAU_MS) и
+// sg_bernoulli вынесены в run_tick_common.h — SINGLE SOURCE для host и GPU-порта.
 
 static inline void solve_phi_e(Segment* segments, uint32_t num_segments,
                                IntraConnection* connections, uint32_t num_connections,
@@ -60,7 +47,7 @@ static inline void solve_phi_e(Segment* segments, uint32_t num_segments,
         for (int ion = 0; ion < ION_COUNT; ion++)
             s += np_z[ion] * np_z[ion] * diff_coeff[ion] * segments[i].extra_ions[ion];
         sigma_e[i] = SIGMA_E_FACTOR * s;
-        g_bath[i] = sigma_e[i] * segment_area_compute(&segments[i]) / D_BATH_UM;
+        g_bath[i] = sigma_e[i] * segment_membrane_area(&segments[i]) / D_BATH_UM;
         diag[i] = g_bath[i];
     }
     // Внеклеточные связи (все, включая EXTRA_ONLY): g_e,ij = σ_e·area_conn/dist.
@@ -103,15 +90,6 @@ static inline void solve_phi_e(Segment* segments, uint32_t num_segments,
     if (mphi > 50.0) printf("[PHI-E] max|phi_e|=%.3g max|I_buffer|=%.3g\n", mphi, mib);
 }
 
-// Бернулли B(x) = x/(e^x − 1) — для Scharfetter-Gummel (устойчивая дискретизация Нернст-Планка).
-// Устойчива при больших |x|: B(+∞)→0, B(−∞)→−x. Small-x: B(x)≈1−x/2.
-static inline float sg_bernoulli(float x) {
-    if (fabsf(x) < 1e-3f) return 1.0f - 0.5f * x;  // small-x: 1−x/2 (иначе exp(x)−1 округляется в 0 при x~1e-6)
-    if (x > 50.0f) return 0.0f;   // B(x)→0 (было x·exp(−x) → Inf·0=NaN при x=Inf)
-    if (x < -50.0f) return -x;    // → −x
-    return x / (exp(x) - 1.0f);
-}
-
 static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
                                       IntraConnection* connections, uint32_t num_connections,
                                       float dt) {
@@ -123,22 +101,22 @@ static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
     // (двухпроходное ядро ≡ parallel atomicAdd, static — без переаллокаций)
     static std::vector<float> intra_nt_delta;
     static std::vector<float> nt_delta, atp_delta, temp_delta, txn_delta;
-    static std::vector<float> g_diag, g_offdiag, i_np_diff, V_old, V_new, offdiag;
+    static std::vector<double> g_diag, g_offdiag, i_np_diff, V_old, V_new, offdiag;
     static std::vector<double> intra_delta_acc;  // double: накопление за тик (float теряет диффузию)
     static std::vector<double> extra_delta;      // double: внеклеточные ионы тоже (иначе NaN на масштабе)
     extra_delta.assign(num_segments * ION_COUNT, 0.0);
     intra_delta_acc.assign(num_segments * ION_COUNT, 0.0);
-    intra_nt_delta.assign(num_segments * NT_COUNT, 0.0f);
-    nt_delta.assign(num_segments * NT_COUNT, 0.0f);
+    intra_nt_delta.assign(num_segments * g_nt_count, 0.0f);
+    nt_delta.assign(num_segments * g_nt_count, 0.0f);
     atp_delta.assign(num_segments, 0.0f);
     temp_delta.assign(num_segments, 0.0f);
     txn_delta.assign(num_segments, 0.0f);
-    g_diag.assign(num_segments, 0.0f);
-    g_offdiag.assign(num_connections, 0.0f);
-    i_np_diff.assign(num_segments, 0.0f);
-    V_old.assign(num_segments, 0.0f);
-    V_new.assign(num_segments, 0.0f);
-    offdiag.assign(num_segments, 0.0f);
+    g_diag.assign(num_segments, 0.0);
+    g_offdiag.assign(num_connections, 0.0);
+    i_np_diff.assign(num_segments, 0.0);
+    V_old.assign(num_segments, 0.0);
+    V_new.assign(num_segments, 0.0);
+    offdiag.assign(num_segments, 0.0);
 
     // #42 volume conductor: внеклеточный потенциал φ_e из мембранных токов (перед флюксом)
     static std::vector<double> phi_e;
@@ -153,7 +131,6 @@ static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
         // Сабстеппинг внутриклеточной осевой связи: при dt=0.1 резкий ПД (dV ~100 мВ/тик)
         // не передаётся сома→аксон за один полу-неявный Якоби-шаг (split-step с явным Эйлером
         // шага 4) → бутон аксона не видит спайка → bouton_Ca не растёт → нет глицина → нет торможения.
-        const int INTRA_SUBSTEPS = 5;
         const float dt_sub = dt / INTRA_SUBSTEPS;
 
         for (int sub = 0; sub < INTRA_SUBSTEPS; sub++) {
@@ -243,7 +220,6 @@ static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
     // уничтожает отрицательный K → НЕКОНСЕРВАТИВНОСТЬ (net K-источник) → флип. Субстеппинг
     // устраняет перелёт, ионы не уходят в минус, консервация восстанавливается.
     {
-        const int EXTRA_SUBSTEPS = 5;
         const float dt_sub = dt / EXTRA_SUBSTEPS;
         const float np_z[ION_COUNT] = { NP_Z_NA, NP_Z_K, NP_Z_CA, NP_Z_CL, NP_Z_MG, NP_Z_A, NP_Z_H };
         for (int sub = 0; sub < EXTRA_SUBSTEPS; sub++) {
@@ -303,23 +279,23 @@ static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
         bool extra_only = (conn->is_intracellular == 0);
 
         if (!extra_only) {
-            for (int nt = 0; nt < NT_COUNT; nt++) {
-                float dC = segments[a].intra_nt[nt] - segments[b].intra_nt[nt];
+            for (int nt = 0; nt < g_nt_count; nt++) {
+                float dC = seg_intra_nt(&segments[a], nt) - seg_intra_nt(&segments[b], nt);
                 if (dC < 1e-12f && dC > -1e-12f) continue;
                 float D = nt_diffusion_coeff(nt);
                 float flux = D * area_conn * dC * dt / dist;
-                intra_nt_delta[a * NT_COUNT + nt] -= flux / vol_a;
-                intra_nt_delta[b * NT_COUNT + nt] += flux / vol_b;
+                intra_nt_delta[a * g_nt_count + nt] -= flux / vol_a;
+                intra_nt_delta[b * g_nt_count + nt] += flux / vol_b;
             }
         }
 
-        for (int nt = 0; nt < NT_COUNT; nt++) {
-            float dC = segments[a].neurotransmitter[nt] - segments[b].neurotransmitter[nt];
+        for (int nt = 0; nt < g_nt_count; nt++) {
+            float dC = seg_neuro_nt(&segments[a], nt) - seg_neuro_nt(&segments[b], nt);
             if (dC < 1e-12f && dC > -1e-12f) continue;
             float D = nt_diffusion_coeff(nt);
             float flux = D * area_conn * dC * dt / dist;
-            nt_delta[a * NT_COUNT + nt] -= flux / vol_a;
-            nt_delta[b * NT_COUNT + nt] += flux / vol_b;
+            nt_delta[a * g_nt_count + nt] -= flux / vol_a;
+            nt_delta[b * g_nt_count + nt] += flux / vol_b;
         }
 
         if (!extra_only) {
@@ -353,9 +329,9 @@ static inline void run_diffusion_step(Segment* segments, uint32_t num_segments,
             if (segments[i].extra_ions[ion] < 1e-9) segments[i].extra_ions[ion] = 1e-9;   // нижняя граница
             if (segments[i].extra_ions[ion] > 1000.0) segments[i].extra_ions[ion] = 1000.0;  // верхняя (внеклетка ≤1 М)
         }
-        for (int nt = 0; nt < NT_COUNT; nt++) {
-            segments[i].intra_nt[nt] += intra_nt_delta[i * NT_COUNT + nt];
-            segments[i].neurotransmitter[nt] += nt_delta[i * NT_COUNT + nt];
+        for (int nt = 0; nt < g_nt_count; nt++) {
+            seg_intra_nt(&segments[i], nt) += intra_nt_delta[i * g_nt_count + nt];
+            seg_neuro_nt(&segments[i], nt) += nt_delta[i * g_nt_count + nt];
         }
         segments[i].ATP_level += atp_delta[i];
         segments[i].temperature += temp_delta[i];

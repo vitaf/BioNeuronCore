@@ -20,8 +20,8 @@ static double cofilin_current_impl(Modifier* m, Segment* s, float dt) {
     // Read ERK from same segment
     float erk = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_MAPK_ERK)
-            erk = s->modifiers[j].state[0];
+        if (seg_modifier(s, j).type == MOD_MAPK_ERK)
+            erk = seg_modifier(s, j).state[0];
 
     // ERK/RSK -> LIMK
     m->state[1] += (erk * 0.8f - m->state[1]) * dt / tau_limk;

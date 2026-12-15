@@ -17,7 +17,7 @@ static double glast_current_impl(Modifier* m, Segment* s, float dt) {
     // Гейтинг — единый источник modifier_helpers.h (glast_saturation), паритет с fallback.
     float area = effective_area(m, s);
 
-    float Glu = s->neurotransmitter[NT_GLUTAMATE];  // отн.ед.
+    float Glu = seg_neuro_nt(s, NT_GLUTAMATE);  // отн.ед.
     if (Glu < 0.0f) Glu = 0.0f;
     float frac = glast_saturation(Glu);
 
@@ -39,8 +39,8 @@ static double glast_current_impl(Modifier* m, Segment* s, float dt) {
     s->extra_ions[ION_NA] -= 3.0f * transport / EXTRA_VOLUME_RATIO;
     s->intra_ions[ION_K]  -= 1.0f * transport;
     s->extra_ions[ION_K]  += 1.0f * transport / EXTRA_VOLUME_RATIO;
-    s->neurotransmitter[NT_GLUTAMATE] -= transport * GLAST_GLU_REL_PER_MM;
-    if (s->neurotransmitter[NT_GLUTAMATE] < 0.0f) s->neurotransmitter[NT_GLUTAMATE] = 0.0f;
+    seg_neuro_nt(s, NT_GLUTAMATE) -= transport * GLAST_GLU_REL_PER_MM;
+    if (seg_neuro_nt(s, NT_GLUTAMATE) < 0.0f) seg_neuro_nt(s, NT_GLUTAMATE) = 0.0f;
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
     plugin_clamp_ions(s->extra_ions, ION_COUNT);
 

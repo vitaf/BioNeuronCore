@@ -36,7 +36,7 @@ static inline BIOCORE_HOST_DEVICE float nernst(float intra, float extra, float v
 // Защита знаменателя GHK от fp32 underflow (используется в модификаторах)
 static inline BIOCORE_HOST_DEVICE float safe_ghk_denom(float x) {
     float d = 1.0f - exp(-x);
-    if (fabsf(d) < 1e-7f) return (x > 0.0f) ? 1e-7f : -1e-7f;
+    if (fabs(d) < 1e-7f) return (x > 0.0f) ? 1e-7f : -1e-7f;
     return d;
 }
 
@@ -94,10 +94,10 @@ static inline BIOCORE_HOST_DEVICE double ghk_current_pA(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Площадь поверхности (μm²): сома → сфера (4πr²), остальные → цилиндр (2πrL)
-static inline BIOCORE_HOST_DEVICE float segment_area(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE double segment_area(const Segment* s) {
     if (s->segment_type == 1 || s->segment_type == 3 || s->segment_type == 4)
-        return 4.0f * PI * s->radius * s->radius;  // сома/бутон/шипик
-    return 2.0f * PI * s->radius * s->length;       // дендрит/аксон
+        return 4.0 * PI * s->radius * s->radius;  // сома/бутон/шипик
+    return 2.0 * PI * s->radius * s->length;       // дендрит/аксон
 }
 
 // Объём сегмента — единый источник: segment_volume_compute (run_tick_common.h).
@@ -106,19 +106,36 @@ static inline BIOCORE_HOST_DEVICE double segment_volume(const Segment* s) {
 }
 
 // Эффективная площадь для расчёта проводимости мембранных белков
-static inline BIOCORE_HOST_DEVICE float effective_area(const Modifier* m, const Segment* s) {
-    if (m->state[7] > 0.0f) return m->state[7];
+static inline BIOCORE_HOST_DEVICE double effective_area(const Modifier* m, const Segment* s) {
+    if (m->state[7] > 0.0) return m->state[7];
     return segment_area(s);
 }
 
+// ── Accessor NT (SoA) ───────────────────────────────────────────────────────
+// NT вынесены из POD в глобальный SoA-буфер g_nt_storage. Layout:
+//   [0 .. num_segments*2*nt_count)  — intra_nt (nt_offset) + neurotransmitter (nt_offset+nt_count)
+//   [.. .. + num_synapses*nt_count) — cleft (Synapse.nt_offset)
+// g_nt_storage/g_nt_count — глобальные, устанавливаются при загрузке (как active_library).
+extern float* g_nt_storage;
+extern int    g_nt_count;
+
+static inline BIOCORE_HOST_DEVICE float& seg_intra_nt(Segment* s, int idx) { return g_nt_storage[s->nt_offset + idx]; }
+static inline BIOCORE_HOST_DEVICE float& seg_neuro_nt(Segment* s, int idx) { return g_nt_storage[s->nt_offset + g_nt_count + idx]; }
+static inline BIOCORE_HOST_DEVICE float& syn_cleft_nt(Synapse* s, int idx) { return g_nt_storage[s->nt_offset + idx]; }
+
+// Device-варианты NT-аксессоров (принимают SoAStorage*, GPU-путь).
+static inline BIOCORE_HOST_DEVICE float& seg_intra_nt(const SoAStorage* st, Segment* s, int idx) { return st->nt[s->nt_offset + idx]; }
+static inline BIOCORE_HOST_DEVICE float& seg_neuro_nt(const SoAStorage* st, Segment* s, int idx) { return st->nt[s->nt_offset + st->nt_count + idx]; }
+static inline BIOCORE_HOST_DEVICE float& syn_cleft_nt(const SoAStorage* st, Synapse* s, int idx) { return st->nt[s->nt_offset + idx]; }
+
 // Количество мембранного белка: density × area (для каналов/рецепторов/насосов)
-static inline BIOCORE_HOST_DEVICE float membrane_protein_amount(const Modifier* m, const Segment* s) {
+static inline BIOCORE_HOST_DEVICE double membrane_protein_amount(const Modifier* m, const Segment* s) {
     return m->density * effective_area(m, s);
 }
 
 // Количество фермента/сигнального белка: density × volume (для энзимов, factors)
 // Используется для типов 82-92 (STDP cascade, consolidation): концентрация × объём = молекулы
-static inline BIOCORE_HOST_DEVICE float enzyme_amount(const Modifier* m, const Segment* s) {
+static inline BIOCORE_HOST_DEVICE double enzyme_amount(const Modifier* m, const Segment* s) {
     return m->density * segment_volume(s);
 }
 
@@ -130,7 +147,7 @@ static inline BIOCORE_HOST_DEVICE double charge_per_mole(double volume) {
 }
 
 static inline BIOCORE_HOST_DEVICE float hh_vtrap(float x, float y) {
-    if (fabsf(x / y) < 1e-6f) return y * (1.0f - x / (2.0f * y));
+    if (fabs(x / y) < 1e-6f) return y * (1.0f - x / (2.0f * y));
     return x / (1.0f - exp(-x / y));
 }
 
@@ -144,8 +161,10 @@ static inline BIOCORE_HOST_DEVICE float hh_vtrap(float x, float y) {
 // ═══════════════════════════════════════════════════════════════════════════════
 #define NAV16_GAMMA_PS  20.7f  // single-channel Nav1.6 (пС)
 
-static inline BIOCORE_HOST_DEVICE float nav16_am(float V) { return 0.182f * hh_vtrap(V + 43.0f, 6.0f); }
-static inline BIOCORE_HOST_DEVICE float nav16_bm(float V) { return 0.124f * hh_vtrap(-(V + 43.0f), 6.0f); }
+// Нативные V½ Nav1.6 (Mercer 2007, GPe, PMID 18057213): акт −34.6 (k 7.3), инакт −54.8 (k 4.3).
+// Рекомбинантные PNAS (−43/−72, k 6.0/6.2) давали оконный Na-ток → runaway (депол-блок).
+static inline BIOCORE_HOST_DEVICE float nav16_am(float V) { return 0.182f * hh_vtrap(V + 34.6f, 7.3f); }
+static inline BIOCORE_HOST_DEVICE float nav16_bm(float V) { return 0.182f * hh_vtrap(-(V + 34.6f), 7.3f); }
 static inline BIOCORE_HOST_DEVICE float nav16_ah(float V) { return 0.024f * hh_vtrap(V + 50.0f, 5.0f); }
 static inline BIOCORE_HOST_DEVICE float nav16_bh(float V) { return 0.0091f * hh_vtrap(-(V + 75.0f), 5.0f); }
 
@@ -156,11 +175,34 @@ static inline BIOCORE_HOST_DEVICE float nav16_m_inf(float V) {
 static inline BIOCORE_HOST_DEVICE float nav16_m_tau(float V) {
     return 1.0f / (nav16_am(V) + nav16_bm(V));
 }
-static inline BIOCORE_HOST_DEVICE float nav16_h_inf(float V) {
-    return 1.0f / (1.0f + exp((V + 72.0f) / 6.2f));
+// Nav1.6 h-инактивация: V½ зависит от β4 (локализация). База (сома) −54.8;
+// β4 (аксон/AIS) → сдвиг −15 мВ (→ −69.8, Hu 2009 / Kole & Stuart 2012). β4 = MOD_NAVB4 (247).
+#define NAV16_VHALF_H_BASE      -54.8f
+#define NAV16_B4_VHALF_SHIFT_MV 15.0f
+static inline BIOCORE_HOST_DEVICE float nav16_h_inf(float V, float vhalf) {
+    return 1.0f / (1.0f + exp((V - vhalf) / 4.3f));
 }
 static inline BIOCORE_HOST_DEVICE float nav16_h_tau(float V) {
     return 1.0f / (nav16_ah(V) + nav16_bh(V));
+}
+
+// β4 (NaVβ4) на сегменте → Nav1.6 углубляет инактивацию (аксон/AIS); resurgent не моделируется.
+static inline BIOCORE_HOST_DEVICE bool segment_has_beta4(const SoAStorage* st, const Segment* s) {
+    for (uint8_t j = 0; j < s->modifier_count; j++)
+        if (seg_modifier(st, s, j).type == MOD_NAVB4) return true;
+    return false;
+}
+static inline BIOCORE_HOST_DEVICE bool segment_has_beta4(const Segment* s) {
+    return segment_has_beta4(&g_soa, s);
+}
+// Ankyrin-G (MOD_ANKG 248) на сегменте — якорит Nav1.6 в AIS/узлы (кластеризация).
+static inline BIOCORE_HOST_DEVICE bool segment_has_ankg(const SoAStorage* st, const Segment* s) {
+    for (uint8_t j = 0; j < s->modifier_count; j++)
+        if (seg_modifier(st, s, j).type == MOD_ANKG) return true;
+    return false;
+}
+static inline BIOCORE_HOST_DEVICE bool segment_has_ankg(const Segment* s) {
+    return segment_has_ankg(&g_soa, s);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -222,18 +264,19 @@ static inline BIOCORE_HOST_DEVICE float nav11_h_tau(float V) {
 // Двухфазный recovery h (single-spike dIN, Li 2015 + O'Dowd 1988): после деполяризации h
 // восстанавливается двумя компонентами — fast (τ~мс) + slow (τ~сотни мс). Slow-доля держит Na
 // частично инактивированным → обрыв повторного спайка. ⚠️ Доля/τ — ОЦЕНКА (уточнить O'Dowd 1988).
-#define NAV12DEV_SLOW_FRAC    0.7f     // доля медленной (slow) компоненты recovery h
+#define NAV12DEV_SLOW_FRAC    0.5f     // доля медленной (slow) компоненты recovery h (0.7→0.5: fast-доля ↑ для де-инактивации за IPSP 10-20 мс)
 #define NAV12DEV_SLOW_TAU_MS  500.0f   // τ медленного recovery h (мс)
 
 // m-кинетика: V½_акт=−16 (Xenopus). Отдельная от Nav1.2 (V½_акт=−23, млекопитающий).
-static inline BIOCORE_HOST_DEVICE float nav12dev_am(float V) { return 0.182f * hh_vtrap(V + 16.0f, 6.0f); }
-static inline BIOCORE_HOST_DEVICE float nav12dev_bm(float V) { return 0.124f * hh_vtrap(-(V + 16.0f), 6.0f); }
-static inline BIOCORE_HOST_DEVICE float nav12dev_m_inf(float V) {
-    float a = nav12dev_am(V), b = nav12dev_bm(V);
+// vhalf — V½_акт (мВ, положительное: vhalf=16 → V½=−16), калибруемый через state[6].
+static inline BIOCORE_HOST_DEVICE float nav12dev_am(float V, float vhalf) { return 0.182f * hh_vtrap(V + vhalf, 6.0f); }
+static inline BIOCORE_HOST_DEVICE float nav12dev_bm(float V, float vhalf) { return 0.124f * hh_vtrap(-(V + vhalf), 6.0f); }
+static inline BIOCORE_HOST_DEVICE float nav12dev_m_inf(float V, float vhalf) {
+    float a = nav12dev_am(V, vhalf), b = nav12dev_bm(V, vhalf);
     return a / (a + b);
 }
-static inline BIOCORE_HOST_DEVICE float nav12dev_m_tau(float V) {
-    return 1.0f / (nav12dev_am(V) + nav12dev_bm(V));
+static inline BIOCORE_HOST_DEVICE float nav12dev_m_tau(float V, float vhalf) {
+    return 1.0f / (nav12dev_am(V, vhalf) + nav12dev_bm(V, vhalf));
 }
 
 static inline BIOCORE_HOST_DEVICE float nav12dev_h_inf(float V, float vhalf = 45.0f) {
@@ -298,12 +341,12 @@ static inline BIOCORE_HOST_DEVICE float cav14_m_inf(float V, float Vhalf) {
 #define CABP4_TAU_BIND_MS   1.0f   // белок-белок связывание — оценка, НЕ чётко
 
 // Доля Cav1.4 в сегменте, связанная CaBP4 (0…1). 0 — если CaBP4 нет в составе.
-BIOCORE_HOST_DEVICE static inline float segment_cabp4_bound(const Segment* s) {
+BIOCORE_HOST_DEVICE static inline float segment_cabp4_bound(const SoAStorage* st, const Segment* s) {
     uint8_t mc = s->modifier_count;
     if (mc > MAX_MODIFIERS_PER_SEGMENT) mc = 0;
     for (uint8_t j = 0; j < mc; j++)
-        if (s->modifiers[j].type == MOD_CABP4)
-            return s->modifiers[j].state[0];
+        if (seg_modifier(st, s, j).type == MOD_CABP4)
+            return seg_modifier(st, s, j).state[0];
     return 0.0f;
 }
 
@@ -404,7 +447,7 @@ static inline BIOCORE_HOST_DEVICE float eaat3_saturation(float glu_rel) {
 static inline BIOCORE_HOST_DEVICE float csf_ciliary_flow(Modifier* m, float dt) {
     m->state[2] += dt;
     float phase = m->state[2] * 0.012f * 2.0f * 3.14159265f;  // 12 Гц (5–20 Гц лягушка)
-    return 5.0f * (1.0f + sinf(phase));  // скорость CSF 0..10 мкм/с
+    return 5.0f * (1.0f + sin(phase));  // скорость CSF 0..10 мкм/с
 }
 
 // Порог полу-активации PKD2L1 по скорости потока (мкм/с). КАЛИБРОВКА: в литературе точного
@@ -416,12 +459,12 @@ static inline BIOCORE_HOST_DEVICE float csf_ciliary_flow(Modifier* m, float dt) 
 // Стехиометрия: na_in Na⁺ внутрь + 1 NT внутрь + (cl_in Cl⁻ внутрь ИЛИ k_out K⁺ наружу).
 // net_charge — чистый заряд/цикл (GLAST/EAAT3 +2 = 3Na−1K; GlyT1/GAT3/GlyT2/GAT1 +1 = 2Na+1Cl).
 BIOCORE_HOST_DEVICE static inline float glial_nt_uptake_current(
-    Modifier* m, Segment* s, float dt, int nt_index,
+    Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index,
     float k_m_rel, float imax_ua_cm2, float rel_per_mm,
     int na_in, int cl_in, int k_out, int net_charge)
 {
     float area = effective_area(m, s);
-    float NT = s->neurotransmitter[nt_index];
+    float NT = seg_neuro_nt(st, s, nt_index);
     if (NT < 0.0f) NT = 0.0f;
     float frac = NT / (NT + k_m_rel);
 
@@ -448,8 +491,8 @@ BIOCORE_HOST_DEVICE static inline float glial_nt_uptake_current(
         s->intra_ions[ION_K] -= (float)k_out * transport;
         s->extra_ions[ION_K] += (float)k_out * transport / EXTRA_VOLUME_RATIO;
     }
-    s->neurotransmitter[nt_index] -= transport * rel_per_mm;
-    if (s->neurotransmitter[nt_index] < 0.0f) s->neurotransmitter[nt_index] = 0.0f;
+    seg_neuro_nt(st, s, nt_index) -= transport * rel_per_mm;
+    if (seg_neuro_nt(st, s, nt_index) < 0.0f) seg_neuro_nt(st, s, nt_index) = 0.0f;
 
     return I;  // входящий ток (деполяризующий)
 }
@@ -619,6 +662,68 @@ static inline BIOCORE_HOST_DEVICE float kv21_h_tau(float V) {
            / (1.0f + exp((V - KV21_TAU_H_VHALF_MV) / KV21_TAU_H_K_MV));
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// PARA (тип 217) — para (DmNav) transient Na⁺ дрозофилы (aCC/MN1-Ib, Günay 2015).
+// ✅ Гейтинг Günay 2015 NeuroML2 Na.channel.nml («Na channel from O'Dowd & Aldrich 1988»): m³h.
+//    m: V½=−29.13, k=8.922; h: V½=−40, k=−6.048. τ(V)=offset+rate/(1+exp(-(V−mid)/scale)).
+// γ=18 пС — VGSC-аналог (Sigworth & Neher 1980 18–20 пС; Hille 2001 ~19 пС).
+// ⚠️ прямого unitary para НЕТ (O'Dowd & Aldrich 1988 — whole-cell) → γ «нет данных», аналог.
+// Po=1 макс-нормировка (gbar при m=1). См. notes/modifier_refs/PARA_NA_217.md.
+#define PARA_GAMMA_PS           18.0f   // γ single-channel (VGSC-аналог, unitary para нет)
+
+static inline BIOCORE_HOST_DEVICE float para_na_m_inf(float V) {
+    return 1.0f / (1.0f + exp(-(V + 29.13f) / 8.922f));
+}
+static inline BIOCORE_HOST_DEVICE float para_na_m_tau(float V) {
+    return 3.861f - 3.434f / (1.0f + exp(-(V + 51.35f) / 5.98f));
+}
+static inline BIOCORE_HOST_DEVICE float para_na_h_inf(float V) {
+    return 1.0f / (1.0f + exp((V + 40.0f) / 6.048f));
+}
+static inline BIOCORE_HOST_DEVICE float para_na_h_tau(float V) {
+    return 2.834f - 2.371f / (1.0f + exp(-(V + 21.9f) / 2.641f));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PARA_NAP (тип 219) — para persistent Na⁺ (DmNav10), без инактивации.
+// ✅ Гейтинг Günay 2015 NaP.channel.nml: m¹, V½=−48.77, k=3.68, τ=1 мс (fixed).
+// γ=18 пС (тот же канал para). См. notes/modifier_refs/PARA_NA_217.md.
+#define PARA_NAP_VHALF_M_MV    -48.77f
+#define PARA_NAP_K_M_MV          3.68f
+#define PARA_NAP_TAU_M_MS        1.0f
+
+static inline BIOCORE_HOST_DEVICE float para_nap_m_inf(float V) {
+    return 1.0f / (1.0f + exp(-(V - PARA_NAP_VHALF_M_MV) / PARA_NAP_K_M_MV));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SHAB (тип 218) — Shab (Kv2) медленный delayed-rectifier K⁺ (I_Ks), без инактивации.
+// ✅ Гейтинг Günay 2015 Ks.channel.nml («Slow K channel», статья: «likely Shab»): m⁴,
+//    V½=−12.85, k=19.91. τ(V)=2.03+1.96/(1+exp((V−29.83)/3.32)).
+// γ=11 пС (Tsunoda & Salkoff 1995, J Neurosci 15:1741). См. notes/modifier_refs/SHAB_218.md.
+#define SHAB_GAMMA_PS           11.0f   // γ single-channel (Tsunoda & Salkoff 1995)
+
+static inline BIOCORE_HOST_DEVICE float shab_m_inf(float V) {
+    return 1.0f / (1.0f + exp(-(V + 12.85f) / 19.91f));
+}
+static inline BIOCORE_HOST_DEVICE float shab_m_tau(float V) {
+    return 2.03f + 1.96f / (1.0f + exp((V - 29.83f) / 3.32f));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EAG (тип 223) — ether-à-go-go (KCNH1/Kv10.1) K⁺ дрозофилы.
+// ✅ V½_акт=−34 мВ, k=11.3 (Brüggemann 1993/Warmke & Ganetzky 1994). γ≈2 пС (низкая, cell-attached).
+// K⁺-селективный (Robertson 1996: Ca²⁺-потока НЕТ, противоречие с Brüggemann). Частичная инактивация
+// (на мс-шкале ПД пренебрежима → без h). Степенная форма m² (KCNH-димерный гейт, лит. не точно).
+#define EAG_GAMMA_PS            2.0f    // γ single-channel (cell-attached, низкий внекл. K⁺)
+
+static inline BIOCORE_HOST_DEVICE float eag_m_inf(float V) {
+    return 1.0f / (1.0f + exp(-(V + 34.0f) / 11.3f));
+}
+static inline BIOCORE_HOST_DEVICE float eag_m_tau(float V) {
+    return 2.0f;   // τ_акт ~2 мс (без Mg²⁺; ~6 мс с Mg²⁺)
+}
+
 // Cav1.2 (CACNA1C) L-type — раздельная VDI/CDI (полная биология, 2026-09-22).
 // VDI (voltage-dependent) — медленная, V½=−37.3; CDI (Ca²⁺-dependent) — быстрая, Kd=1 µM.
 #define CAV12_TAU_VDI_MS  150.0f   // быстрая VDI-компонента (Catterall 2005 ~190 мс; native «tens мс»)
@@ -761,7 +866,7 @@ static inline BIOCORE_HOST_DEVICE bool bouton_is_Na_channel(uint8_t t) {
     return t == MOD_AXON_NAV16 || t == MOD_AXON_NAV12;
 }
 
-BIOCORE_HOST_DEVICE static inline void bouton_ca_step(const Segment* pre, Synapse* syn, float dt) {
+BIOCORE_HOST_DEVICE static inline void bouton_ca_step(const SoAStorage* st, const Segment* pre, Synapse* syn, float dt) {
     // Локальные проводимости бутона (pre_autoreceptors): g_K (аттенюация), g_Na (усиление).
     float g_K = 0.0f, g_Na = 0.0f;
     for (uint8_t j = 0; j < syn->pre_autoreceptor_count; j++) {
@@ -785,12 +890,12 @@ BIOCORE_HOST_DEVICE static inline void bouton_ca_step(const Segment* pre, Synaps
     uint8_t mc = pre->modifier_count;
     if (mc > MAX_MODIFIERS_PER_SEGMENT) mc = 0;
     for (uint8_t j = 0; j < mc; j++)
-        if (pre->modifiers[j].type == MOD_CAV21) {
-            cav21_dens = pre->modifiers[j].density;
+        if (seg_modifier(st, pre, j).type == MOD_CAV21) {
+            cav21_dens = seg_modifier(st, pre, j).density;
             float m_inf = cav21_m_inf(V_bouton);
             float h_inf = cav21_h_inf(V_bouton, syn->bouton_Ca * MM_TO_UM);
             m = m_inf;  // активация быстрая (τ_m=1 мс) → квазистатически
-            h = h_inf + (pre->modifiers[j].state[1] - h_inf) * exp(-dt / CAV21_TAU_H_MS);  // инактивация медленная → динамически
+            h = h_inf + (seg_modifier(st, pre, j).state[1] - h_inf) * exp(-dt / CAV21_TAU_H_MS);  // инактивация медленная → динамически
         }
     float cav21_open = m * m * h;   // m²·h
 
@@ -806,7 +911,7 @@ BIOCORE_HOST_DEVICE static inline void bouton_ca_step(const Segment* pre, Synaps
 // Постсинаптический шипик (микродомен): Ca²⁺ входит через Ca²⁺-проницаемые рецепторы
 // (NMDA/Ca-AMPA), локально (≠ дендритный ствол), спадает медленнее бутона (шейка шипика).
 BIOCORE_HOST_DEVICE static inline void spine_ca_step(Synapse* syn, float I_syn, float dt) {
-    float I_abs = I_syn < 0.0f ? -I_syn : I_syn;  // |I_syn| (device-совместимо, без fabsf)
+    float I_abs = I_syn < 0.0f ? -I_syn : I_syn;  // |I_syn| (device-совместимо, без fabs)
     float I_Ca = I_abs * SPINE_CA_FRACTION;  // Ca²⁺-фракция постсинаптического тока (NMDA ~10%)
     float influx = I_Ca * dt * 1000.0f / (2.0f * FARADAY_CONST * SPINE_VOLUME_UM3 * SPINE_CA_BUFFER_CAPACITY);
     syn->spine_Ca += influx;
@@ -837,26 +942,28 @@ BIOCORE_HOST_DEVICE static inline void spine_plasticity_step(Synapse* syn, float
 // Значения V½/k — из TEST_PLAN_MODIFIERS.md (совр. литература: Nav1.6, Cav3, HCN).
 // ═══════════════════════════════════════════════════════════════════════════════
 
-#define NAP_VHALF_M  -58.7f   // NaP (Nav1.6) persistent-активация (Mes V, Wu 2005)
+#define NAP_VHALF_M  -50.0f   // NaP (Nav1.6) persistent-активация (Do & Bean 2003: window-ток, пик −50 мВ)
 #define NAP_K_M       6.0f
 #define NAP_GAMMA_PS  20.7f     // Nav1.6 single-channel γ (пС)
 #define NAP_PERSIST_FRAC 0.016f // persistent-фракция (1.6%, гиппокамп, 100 мс)
 #define NAP_TAU_M_MS   5.0f     // τ_m активации — фикс (подпороговый NaP слабо V-зависим)
 
 // NaP-tadpole (Nav1.2-persistent, MOD 195) — тадпольный dIN INaP (Svensson 2017, J Neurophysiol
-// 118:121, PMC5494356): активация выше −40 мВ, I-V пик ~0 мВ → V½≈−25 (threshold −40 + пик 0).
+// 118:121, PMC5494356): активация от −40 мВ, пик при −10 мВ → V½≈−30 (середина −40..−10).
 // НЕ Nav1.6 (Mes V, Wu 2005: V½=−58.7) — dIN экспрессирует Nav1.2 (тадпольный изоформ).
-#define NAP_TAD_VHALF_M  -40.0f
+// V½=−30 (было −40): на покое −53 m_inf≈1.8% (NaP закрыт → single-spike), в окне −40..−30
+// регенеративный мост до порога (ребаунд, агент 2026-11-20, Svensson PMID 28331009).
+#define NAP_TAD_VHALF_M  -30.0f
 #define NAP_TAD_K_M       6.0f
 #define NAP_TAD_GAMMA_PS  20.8f    // Nav1.2 single-channel γ (пС, Ben-Shalom 2017: 20.8±1.8, fluct. analysis)
-#define NAP_TAD_PERSIST_FRAC 0.016f // persistent-фракция (1.6%)
+#define NAP_TAD_PERSIST_FRAC 0.21f // persistent-фракция (INaP/INaT=0.21, Svensson 2017 dIN)
 #define NAP_TAD_TAU_M_MS   5.0f     // τ_m активации — фикс
 // Slow inactivation NaP (persistent Na, Fleidervish & Gutnick 1996, Crill 1996):
 // ограничивает persistent Na при длительной деполяризации → НЕ держит dIN деполяризованным
 // (single-spike). ⚠️ V½_s/τ_s — ОЦЕНКА (уточнить по литературе NaP slow inactivation).
 #define NAP_TAD_SLOW_VHALF_MV -50.0f  // slow inactivation V½
 #define NAP_TAD_SLOW_K_MV      6.0f
-#define NAP_TAD_SLOW_TAU_MS  500.0f   // τ slow inactivation
+#define NAP_TAD_SLOW_TAU_MS  10.0f    // τ decay NaP (Svensson 2017: τ_decay 9.9±1.5 мс) — НЕ 500 мс (гиппокамп)
 // τ_m фиксирован (5 мс) — подпороговый NaP (активен −60…−40 мВ) слабо V-зависим в рабочем окне.
 // Канал слабо исследован на явные τ_m(V). Возможный (НЕ откалиброванный лабораторно) вариант —
 // bell-shaped: τ_m(V) = C + 1/(exp((V−V1)/k1) + exp((V−V2)/k2)), под диапазон τ_m 1–10 мс
@@ -923,7 +1030,7 @@ static inline BIOCORE_HOST_DEVICE float sk_p_inf(float Ca_mol_m3) {
 static inline BIOCORE_HOST_DEVICE float kca31_p_inf(float Ca_mol_m3) {
     if (Ca_mol_m3 < 1e-9f) Ca_mol_m3 = 1e-9f;
     float r = KCA31_KD_MM / Ca_mol_m3;
-    return 1.0f / (1.0f + powf(r, KCA31_HILL));
+    return 1.0f / (1.0f + pow(r, KCA31_HILL));
 }
 
 // TRPC3 — неселективный катионный, DAG-активируемый (рецептор-управляемый).
@@ -931,6 +1038,35 @@ static inline BIOCORE_HOST_DEVICE float kca31_p_inf(float Ca_mol_m3) {
 #define TRPC3_GAMMA_PS      60.0f
 #define TRPC3_PCA_PNA       1.62f
 #define PYR3_IC50_TRPC3     0.7f  // µM
+
+// TRP/TRPL — DAG-гейтованные каналы фототрансдукции дрозофилы (свет→Gq→PLC→DAG).
+// γ унитарный (J Neurophysiol 2008: TRP 56.8±3.7 пС, TRPL 49±5 пС), P_Ca:P_Na (Neuron 2000: TRP ~40:1, TRPL ~5:1).
+#define TRP_GAMMA_PS        56.8f
+#define TRP_PCA_PNA         40.0f
+#define TRPL_GAMMA_PS       49.0f
+#define TRPL_PCA_PNA        5.0f
+#define TRP_DAG_KD          0.3f   // нормир. DAG (0..1): Kd для Hill-гейта (свет→насыщение)
+#define TRP_DAG_HILL        2.0f
+
+// Rh1 (родопсин дрозофилы) — свет-гейт: быстрый on + десенситизация аррестином.
+#define RHODOPSIN_ON_TAU_MS       10.0f   // активация metarhodopsin (быстрый on)
+#define RHODOPSIN_DESENS_TAU_MS   2000.0f // десенситизация аррестином (τ~2 с)
+
+// Orco (Or83b) — одорант-гейт неселективный катионный канал (Sato 2008 Nature, γ~20-30 пС).
+#define ORCO_GAMMA_PS        25.0f   // single-channel (Sato 2008, OR-Or83b ~20-30 пС)
+#define ORCO_PCA_PNA         2.0f    // умеренно Ca²⁺-проницаемый (неселективный Na/K/Ca)
+#define ORCO_ODOR_KD         0.3f    // нормир. одорант (0..1): Kd для Hill-гейта
+
+// NOMPC (TRPN1) — механочувствительный катионный канал хордотональных органов (Walker 2000).
+#define NOMPC_GAMMA_PS       35.0f   // механочувствительный TRP-канал (неселективный Na/Ca)
+#define NOMPC_PCA_PNA        0.1f    // слабо Ca²⁺-проницаемый (TRPN1 Na-селективен, Ca-вток незначителен)
+#define NOMPC_STIM_KD        0.3f    // нормир. механический стимул (0..1): Kd
+
+// Gr (gustatory receptor) — вкус-гейт неселективный катионный канал терминального органа.
+// Ионотропный (как Or), НЕ GPCR. γ~30 пС, неселективный Na/K/Ca.
+#define GR_GAMMA_PS          30.0f
+#define GR_PCA_PNA           2.0f
+#define GR_TASTANT_KD        0.3f    // нормир. вкусовой стимул (0..1): Kd
 
 // TRPM7 — chanzyme (канал+киназа), Mg²⁺/Ca²⁺-проницаемый, Mg²⁺-ингибируемый.
 // γ=40 пС (11161216), P_Ca/P_Na=0.34 (12508053), Mg²⁺(внутр) 0.7 мМ (16533898), NS8593 1.6 µM (22242975).
@@ -1065,12 +1201,12 @@ static inline BIOCORE_HOST_DEVICE float kv_dr_m_tau(float V, float V_half) {
 #define HCN2_GAMMA_PS     1.54f
 #define HCN3_GAMMA_PS     0.54f
 #define HCN4_GAMMA_PS     0.51f
-#define HCN_P_NA_FRAC      0.2f     // P_Na (доля) — P_Na:P_K = 1:4
-#define HCN_P_K_FRAC       0.8f     // P_K (доля)
+#define HCN_P_NA_FRAC      0.25f    // P_Na (доля) — P_Na:P_K = 1:3 (HCN2-содержащий, Aponte 2006)
+#define HCN_P_K_FRAC       0.75f    // P_K (доля)
 #define HCN_K_MV           6.0f     // крутизна активации
 #define HCN_TAU_CLOSE_MS   300.0f    // деактивация (деполяризация) — нативный Ih медленнее HCN1(30мс), даёт overshoot
 #define HCN1_VHALF_MV     -69.0f    // литературный HCN1 V½ (честный): steady-деполяризация через cAMP (5-HT7→Gs→cAMP→V½ shift), не V½-хак
-#define HCN2_VHALF_MV     -95.0f
+#define HCN2_VHALF_MV     -87.0f   // нативный STN Ih V½ (Bevan & Wilson 1999, HCN2-доминантный)
 #define HCN3_VHALF_MV     -77.0f
 #define HCN4_VHALF_MV    -100.0f    // HCN4 — самый гиперполяризованный
 #define HCN1_TAU_OPEN_MS   84.0f    // быстрый (τ при V½)
@@ -1210,7 +1346,7 @@ static inline BIOCORE_HOST_DEVICE float ncx_flux_norm(float V_mV, float Na_i, fl
 // state[]: [0]=r (receptor activation 0..1)
 // Параметрические переопределения (state[active_vars+0..2]):
 //   state[active_vars+0] = P_max, state[active_vars+1] = EC50, state[active_vars+2] = tau_rise
-static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Segment* s, float dt,
+static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Segment* s, float dt, const SoAStorage* st,
     float gamma_ps, float EC50, float tau_rise, float tau_decay, int nt_index,
     float P_Na_ratio, float P_K_ratio, float P_Ca_ratio = 0.0f, bool is_anion = false,
     float tau_desens = 0.0f, float K_desens = 0.0f, float mod_scale = 1.0f)
@@ -1222,7 +1358,7 @@ static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Seg
 
     float p_gamma_ps = (m->active_vars > 0 && m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : gamma_ps;
 
-    float nt = s->neurotransmitter[nt_index];
+    float nt = seg_neuro_nt(st, s, nt_index);
     // Активация r (быстрая): открытие канала, спад EPSC.
     float r_inf = nt / (nt + EC50);
     float r = m->state[0];
@@ -1329,7 +1465,7 @@ static inline BIOCORE_HOST_DEVICE double trpm4_cation_current(Modifier* m, Segme
 // ═══════════════════════════════════════════════════════════════════════════════
 // МЕТАБОТРОПНЫЙ Gi/o (GHK-версия) — GIRK K⁺-канал, единая реализация
 // ═══════════════════════════════════════════════════════════════════════════════
-static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s, float dt, int nt_index) {
+static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index) {
     // ✅ ДОСТОВЕРНО — Gi/o → Gβγ → GIRK (Kir3.x): инвард-ректификатор, γ≈35пС, двухфазная G-белковая
     // кинетика (активация/деактивация) + RGS-зависимая десенситизация.
     float area = effective_area(m, s);
@@ -1340,7 +1476,7 @@ static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s
     float p_EC50 = (m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : 1.0f;
     float p_gamma_ps = (m->state[m->active_vars + 1] > 0.0f) ? m->state[m->active_vars + 1] : GIRK_GAMMA_PS;
 
-    float nt = s->neurotransmitter[nt_index];
+    float nt = seg_neuro_nt(st, s, nt_index);
     float activation = nt / (nt + p_EC50);
 
     // Двухфазная G-белковая кинетика: активация (быстрая) / деактивация (медленная, GTP-гидролиз).
@@ -1376,12 +1512,12 @@ static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s
 // state[0]=Gαs-активация (0-1), state[1]=десенситизация (GRK/β-аррестин). return 0.
 // EC50 — относительный (шкала NT 0-1), задокументировано до задачи #20 (NT→µM).
 // ═══════════════════════════════════════════════════════════════════════════════
-static inline BIOCORE_HOST_DEVICE float gs_camp_signal(Modifier* m, Segment* s, float dt, int nt_index) {
+static inline BIOCORE_HOST_DEVICE float gs_camp_signal(Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index) {
     float p_EC50 = (m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : 1.0f;
     float p_tau_desens = (m->state[m->active_vars + 1] > 0.0f) ? m->state[m->active_vars + 1] : GS_TAU_DESENS_MS;
 
     // Рецепторная оккупация агонистом (относительная шкала NT)
-    float nt = s->neurotransmitter[nt_index];
+    float nt = seg_neuro_nt(st, s, nt_index);
     float occupancy = nt / (nt + p_EC50);
 
     // Gαs-активация (state[0]): быстрая G-белковая кинетика (GDP→GTP / GTP-гидролиз)
@@ -1406,7 +1542,8 @@ static inline BIOCORE_HOST_DEVICE bool is_gs_receptor_type(uint8_t type) {
             type == MOD_NT_RECEPTOR_D1 || type == MOD_NT_RECEPTOR_D5 ||
             type == MOD_NT_RECEPTOR_A2A || type == MOD_NT_RECEPTOR_A2B ||
             type == MOD_NT_RECEPTOR_BETA1 || type == MOD_NT_RECEPTOR_BETA2 ||
-            type == MOD_NT_RECEPTOR_H2 || type == MOD_NT_RECEPTOR_TAAR1);
+            type == MOD_NT_RECEPTOR_H2 || type == MOD_NT_RECEPTOR_TAAR1 ||
+            type == MOD_DH44R1 || type == MOD_DH44R2 || type == MOD_DH31R);
 }
 static inline BIOCORE_HOST_DEVICE bool is_gi_o_receptor_type(uint8_t type) {
     return (type == MOD_NT_RECEPTOR_GABAB ||
@@ -1421,25 +1558,30 @@ static inline BIOCORE_HOST_DEVICE bool is_gi_o_receptor_type(uint8_t type) {
             type == MOD_NT_RECEPTOR_ALPHA2 ||
             type == MOD_NT_RECEPTOR_CB1 || type == MOD_NT_RECEPTOR_CB2 ||
             type == MOD_NT_RECEPTOR_H3 ||
-            type == MOD_NT_RECEPTOR_MT1 || type == MOD_NT_RECEPTOR_MT2);
+            type == MOD_NT_RECEPTOR_MT1 || type == MOD_NT_RECEPTOR_MT2 ||
+            type == MOD_NPFR || type == MOD_DMSR1 || type == MOD_DMSR2);
 }
 static inline BIOCORE_HOST_DEVICE bool is_gq_receptor_type(uint8_t type) {
     return (type == MOD_NT_RECEPTOR_5HT2A || type == MOD_NT_RECEPTOR_5HT2B || type == MOD_NT_RECEPTOR_5HT2C ||
             type == MOD_NT_RECEPTOR_ALPHA1A || type == MOD_NT_RECEPTOR_ALPHA1B ||
             type == MOD_NT_RECEPTOR_M1 || type == MOD_NT_RECEPTOR_M3 || type == MOD_NT_RECEPTOR_M5 ||
             type == MOD_NT_RECEPTOR_MGLUR1 || type == MOD_NT_RECEPTOR_MGLUR5 ||
-            type == MOD_NT_RECEPTOR_H1 || type == MOD_MRGPR);
+            type == MOD_NT_RECEPTOR_H1 || type == MOD_MRGPR || type == MOD_RHODOPSIN ||
+            type == MOD_CRZR || type == MOD_PK2R1 || type == MOD_PK2R2 || type == MOD_CAPAR);
 }
-static inline BIOCORE_HOST_DEVICE float segment_camp_um(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE bool is_gc_receptor_type(uint8_t type) {
+    return (type == MOD_EHR || type == MOD_ITPR);
+}
+static inline BIOCORE_HOST_DEVICE float segment_camp_um(const SoAStorage* st, const Segment* s) {
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_CAMP_PKA) return s->modifiers[j].state[0];
+        if (seg_modifier(st, s, j).type == MOD_CAMP_PKA) return seg_modifier(st, s, j).state[0];
     return CAMP_BASAL_UM;  // нет каскада → базальный
 }
 
 // ── HCN (Ih) — ЕДИНАЯ формула для изоформ 129-132 (fallback + плагины) ──
 // Гиперполяр.-активируемый смешанный Na⁺/K⁺ (γ≈1 пС, P_Na:P_K=1:4).
 // Честная cAMP-модуляция (cAMP → CNBD → сдвиг V½, насыщение) + V-зависимый τ.
-static inline BIOCORE_HOST_DEVICE double hcn_generic_current(Modifier* m, Segment* s, float dt,
+static inline BIOCORE_HOST_DEVICE double hcn_generic_current(Modifier* m, Segment* s, float dt, const SoAStorage* st,
                                                             float default_vhalf, float default_tau_open,
                                                             float default_gamma) {
     double V = s->V_m; float area = effective_area(m, s);
@@ -1452,7 +1594,7 @@ static inline BIOCORE_HOST_DEVICE double hcn_generic_current(Modifier* m, Segmen
 
     // Честная cAMP-модуляция: cAMP (из MOD_CAMP_PKA) связывает CNBD → сдвиг V½ (насыщение).
     // DA-суррогат убран — дофамин действует через D1/D5→Gs→AC→cAMP (полный каскад).
-    float camp = segment_camp_um(s);
+    float camp = segment_camp_um(st, s);
     float Ve = V_half + HCN_CAMP_VHALF_SHIFT_MV * camp / (camp + HCN_CAMP_EC50_UM);
     float mv = m->state[0];
     float mi = hcn_m_inf(V, Ve, k);
@@ -1483,37 +1625,42 @@ static inline BIOCORE_HOST_DEVICE double hcn_generic_current(Modifier* m, Segmen
     return -(In + Ik);
 }
 
-static inline BIOCORE_HOST_DEVICE float segment_pka_act(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE float segment_pka_act(const SoAStorage* st, const Segment* s) {
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_CAMP_PKA) return s->modifiers[j].state[1];
+        if (seg_modifier(st, s, j).type == MOD_CAMP_PKA) return seg_modifier(st, s, j).state[1];
     return 0.0f;  // нет каскада → PKA неактивна
 }
-static inline BIOCORE_HOST_DEVICE float segment_ip3_mm(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE float segment_ip3_mm(const SoAStorage* st, const Segment* s) {
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_PLC_IP3_DAG) return s->modifiers[j].state[0];
+        if (seg_modifier(st, s, j).type == MOD_PLC_IP3_DAG) return seg_modifier(st, s, j).state[0];
     return 0.0f;  // нет каскада → IP3=0
 }
-static inline BIOCORE_HOST_DEVICE float segment_dag(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE float segment_dag(const SoAStorage* st, const Segment* s) {
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_PLC_IP3_DAG) return s->modifiers[j].state[1];
+        if (seg_modifier(st, s, j).type == MOD_PLC_IP3_DAG) return seg_modifier(st, s, j).state[1];
     return 0.0f;  // нет каскада → DAG=0
 }
-static inline BIOCORE_HOST_DEVICE float segment_pkc_act(const Segment* s) {
+static inline BIOCORE_HOST_DEVICE float segment_pkc_act(const SoAStorage* st, const Segment* s) {
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (s->modifiers[j].type == MOD_PKC) return s->modifiers[j].state[0];
+        if (seg_modifier(st, s, j).type == MOD_PKC) return seg_modifier(st, s, j).state[0];
     return 0.0f;  // нет PKC → неактивна
+}
+static inline BIOCORE_HOST_DEVICE float segment_p38_act(const SoAStorage* st, const Segment* s) {
+    for (uint8_t j = 0; j < s->modifier_count; j++)
+        if (seg_modifier(st, s, j).type == MOD_P38_MAPK) return seg_modifier(st, s, j).state[0];
+    return 0.0f;  // нет p38 → неактивен
 }
 
 // ── Шаг каскада Gs/Gi → AC → cAMP → PKA (единая реализация для fallback и плагина) ──
 // Общий пул cAMP/PKA на сегмент. Gs стимулирует AC, Gi/o ингибирует (Gαi).
 // AC: ATP→cAMP (Михаэлис-Ментен по ATP); PDE: cAMP→5'-AMP.
 // PKA: Hill(cAMP)·(1−depth·desens). state[0]=[cAMP]µM, [1]=PKA, [2]=desens, [3..6]=overrides.
-static inline BIOCORE_HOST_DEVICE float camp_pka_step(Modifier* m, Segment* s, float dt) {
+static inline BIOCORE_HOST_DEVICE float camp_pka_step(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     // Агрегация Gs (стимулируют AC) и Gi/o (ингибируют AC) рецепторов сегмента.
     float gs = 0.0f, gi = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++) {
-        if (is_gs_receptor_type(s->modifiers[j].type))   gs += s->modifiers[j].state[0];
-        if (is_gi_o_receptor_type(s->modifiers[j].type)) gi += s->modifiers[j].state[0];
+        if (is_gs_receptor_type(seg_modifier(st, s, j).type))   gs += seg_modifier(st, s, j).state[0];
+        if (is_gi_o_receptor_type(seg_modifier(st, s, j).type)) gi += seg_modifier(st, s, j).state[0];
     }
     if (gs > 1.0f) gs = 1.0f;
     if (gi > 1.0f) gi = 1.0f;
@@ -1550,11 +1697,11 @@ static inline BIOCORE_HOST_DEVICE float camp_pka_step(Modifier* m, Segment* s, f
 // ── Шаг каскада Gq → PLC → IP3 + DAG (единая реализация для fallback и плагина) ──
 // Общий пул IP3+DAG на сегмент. PLC гидролизует PIP2 → IP3+DAG (1:1). IP3→IP3R, DAG→PKC.
 // state[0]=IP3 (мМ), state[1]=DAG (норм.), state[2]=desens, state[3..4]=overrides (Vmax IP3/DAG).
-static inline BIOCORE_HOST_DEVICE float plc_ip3_dag_step(Modifier* m, Segment* s, float dt) {
+static inline BIOCORE_HOST_DEVICE float plc_ip3_dag_step(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     // Агрегация Gq-рецепторов сегмента (стимулируют PLC). Сумма с насыщением.
     float gq = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++)
-        if (is_gq_receptor_type(s->modifiers[j].type)) gq += s->modifiers[j].state[0];
+        if (is_gq_receptor_type(seg_modifier(st, s, j).type)) gq += seg_modifier(st, s, j).state[0];
     if (gq > 1.0f) gq = 1.0f;
 
     float vmax_ip3 = (m->state[3] > 0.0f) ? m->state[3] : IP3_PLC_MM_PER_S;
@@ -1581,9 +1728,9 @@ static inline BIOCORE_HOST_DEVICE float plc_ip3_dag_step(Modifier* m, Segment* s
 
 // ── Шаг PKC: DAG + Ca²⁺ → активность (классическая PKC α/β/γ, нужны оба) ──
 // state[0] = PKC-активность (0-1). DAG из MOD_PLC_IP3_DAG, Ca²⁺ — цитозольный.
-static inline BIOCORE_HOST_DEVICE float pkc_step(Modifier* m, Segment* s, float dt) {
+static inline BIOCORE_HOST_DEVICE float pkc_step(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     (void)dt;
-    float dag = segment_dag(s);
+    float dag = segment_dag(st, s);
     float ca  = s->intra_ions[ION_CA];
     if (ca < 0.0f) ca = 0.0f;
     float dag_f = dag / (dag + PKC_K_DAG);
@@ -1592,16 +1739,100 @@ static inline BIOCORE_HOST_DEVICE float pkc_step(Modifier* m, Segment* s, float 
     return 0.0f;
 }
 
+// ── Рецепторная гуанилатциклаза (GC): лиганд → GC-активация (state[0]), сигнальный ──
+// EHR/Gyc76C катализируют GTP→cGMP напрямую (без G-белка). return 0.
+static inline BIOCORE_HOST_DEVICE float gc_cgmp_signal(Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index) {
+    float p_EC50 = (m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : 1.0f;
+    float p_tau_desens = (m->state[m->active_vars + 1] > 0.0f) ? m->state[m->active_vars + 1] : GC_TAU_DESENS_MS;
+    float nt = seg_neuro_nt(st, s, nt_index);
+    float occupancy = nt / (nt + p_EC50);
+    float act = m->state[0];
+    float tau_act = (occupancy > act) ? GC_TAU_ACT_MS : GC_TAU_DEACT_MS;
+    act += (occupancy - act) * dt / tau_act;
+    if (act < 0.0f) act = 0.0f; if (act > 1.0f) act = 1.0f;
+    m->state[0] = act;
+    float d = m->state[1];
+    d += (occupancy - d) * dt / p_tau_desens;
+    if (d < 0.0f) d = 0.0f; if (d > 1.0f) d = 1.0f;
+    m->state[1] = d;
+    return 0.0f;  // сигнальный: пул cGMP владеет MOD_CGMP_PKG
+}
+
+// ── Общий пул cGMP/PKG на сегмент (рецепторная GC → cGMP → PKG, #153) ──
+// Зеркало camp_pka_step: GC (вместо AC) агрегируется из is_gc_receptor_type.
+// state[0]=[cGMP]µM, [1]=PKG, [2]=desens, [3..6]=overrides (Vmax_GC, Vmax_PDE, EC50_PKG, Hill).
+static inline BIOCORE_HOST_DEVICE float cgmp_pkg_step(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
+    float gc = 0.0f;
+    for (uint8_t j = 0; j < s->modifier_count; j++)
+        if (is_gc_receptor_type(seg_modifier(st, s, j).type)) gc += seg_modifier(st, s, j).state[0];
+    if (gc > 1.0f) gc = 1.0f;
+
+    float vmax_gc  = (m->state[3] > 0.0f) ? m->state[3] : GC_VMAX_UM_PER_S;
+    float vmax_pde = (m->state[4] > 0.0f) ? m->state[4] : CGMP_PDE_VMAX_PER_S;
+    float ec50_pkg = (m->state[5] > 0.0f) ? m->state[5] : PKG_EC50_CGMP_UM;
+    float hill     = (m->state[6] > 0.0f) ? m->state[6] : PKG_HILL;
+
+    float f_gtp = s->ATP_level / (s->ATP_level + GC_KM_GTP_MM);  // GTP ~ ATP через NDPK
+    float drive = GC_BASAL + gc;
+    if (drive < 0.0f) drive = 0.0f;
+    float gc_rate = vmax_gc * m->density * drive * f_gtp;  // µM/с
+
+    float cgmp = m->state[0];
+    float pde = vmax_pde * m->density * cgmp / (cgmp + CGMP_PDE_KM_UM);
+    cgmp += (gc_rate - pde) * dt * 0.001f;
+    if (cgmp < 0.0f) cgmp = 0.0f;
+    if (cgmp > CGMP_CEILING_UM) cgmp = CGMP_CEILING_UM;
+    m->state[0] = cgmp;
+
+    float d = m->state[2];
+    d += (gc - d) * dt / GC_TAU_DESENS_MS;
+    if (d < 0.0f) d = 0.0f; if (d > 1.0f) d = 1.0f;
+    m->state[2] = d;
+
+    float cgmp_hill = pow(cgmp, hill);
+    m->state[1] = cgmp_hill / (pow(ec50_pkg, hill) + cgmp_hill) * (1.0f - GC_DESENS_DEPTH * d);
+    return 0.0f;
+}
+
+static inline BIOCORE_HOST_DEVICE float segment_cgmp_um(const SoAStorage* st, const Segment* s) {
+    for (uint8_t j = 0; j < s->modifier_count; j++)
+        if (seg_modifier(st, s, j).type == MOD_CGMP_PKG) return seg_modifier(st, s, j).state[0];
+    return CGMP_BASAL_UM;
+}
+
+// ── RTK (рецепторная тирозин-киназа): лиганд → димеризация/аутофосф. (state[0]) → киназа (state[1]) ──
+// InR → фосфо-Akt (через IRS/Chico→PI3K→PIP3→PDK1); Torso → фосфо-ERK (через Ras→Raf→MEK).
+// Медленный (мин) ростовой/развитийный каскад — НЕ ms-шкала GPCR. return 0 (сигнальный).
+static inline BIOCORE_HOST_DEVICE float rtk_signal(Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index) {
+    float p_EC50 = (m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : 1.0f;
+    float nt = seg_neuro_nt(st, s, nt_index);
+    float occupancy = nt / (nt + p_EC50);
+
+    float rtk = m->state[0];
+    float tau = (occupancy > rtk) ? RTK_TAU_ACT_MS : RTK_TAU_DEACT_MS;
+    rtk += (occupancy - rtk) * dt / tau;
+    if (rtk < 0.0f) rtk = 0.0f; if (rtk > 1.0f) rtk = 1.0f;
+    m->state[0] = rtk;
+
+    // Нисходящая киназа (state[1]): фосфо-Akt/ERK. τ~30-60с (обе ветви медленные).
+    float kin = m->state[1];
+    float tau_kin = (rtk > kin) ? AKT_TAU_ACT_MS : AKT_TAU_DEACT_MS;
+    kin += (rtk - kin) * dt / tau_kin;
+    if (kin < 0.0f) kin = 0.0f; if (kin > 1.0f) kin = 1.0f;
+    m->state[1] = kin;
+    return 0.0f;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // МЕТАБОТРОПНЫЙ Gq — рецепторная оккупация + десенситизация (СИГНАЛЬНЫЙ, без тока)
 // ✅ ДОСТОВЕРНО — Gαq → PLC → IP3+DAG. Пулом владеет MOD_PLC_IP3_DAG. return 0.
 // state[0]=Gαq-активация, state[1]=десенситизация. EC50 — относительный (задача #20).
 // ═══════════════════════════════════════════════════════════════════════════════
-static inline BIOCORE_HOST_DEVICE float gq_signal(Modifier* m, Segment* s, float dt, int nt_index) {
+static inline BIOCORE_HOST_DEVICE float gq_signal(Modifier* m, Segment* s, float dt, const SoAStorage* st, int nt_index) {
     float p_EC50 = (m->state[m->active_vars] > 0.0f) ? m->state[m->active_vars] : 1.0f;
     float p_tau_desens = (m->state[m->active_vars + 1] > 0.0f) ? m->state[m->active_vars + 1] : GQ_TAU_DESENS_MS;
 
-    float nt = s->neurotransmitter[nt_index];
+    float nt = seg_neuro_nt(st, s, nt_index);
     float occupancy = nt / (nt + p_EC50);
 
     // Gαq-активация (state[0]): быстрая G-белковая кинетика (GDP→GTP / GTP-гидролиз)
@@ -1640,4 +1871,127 @@ static inline BIOCORE_HOST_DEVICE float mrgpr_signal(Modifier* m, Segment* s, fl
     m->state[1] = d;
 
     return 0.0f;  // сигнальный
+}
+
+// ==================== Growth cone (задача C, фаза 2) ====================
+// Кинетика tip_Ca (TRPC3/L-type вход, PMCA сток, буфер) + elongation + branch.
+#define GROWTH_CONE_K_TRPC    0.8f     // µM/с: netrin→TRPC3 Ca²⁺-вток
+#define GROWTH_CONE_K_LTYPE   0.3f     // µM/с: L-type Ca²⁺-вток (деполяризация)
+#define GROWTH_CONE_K_PMCA    2.0f     // µM/с: PMCA Vmax
+#define GROWTH_CONE_K_PMCA_M  0.2f     // µM: PMCA Km
+#define GROWTH_CONE_BUF       100.0f   // буферная ёмкость κ
+#define GROWTH_CONE_VMAX      0.00833f // мкм/с (0.5 мкм/мин)
+#define GROWTH_CONE_K1        0.15f    // µM: активация роста
+#define GROWTH_CONE_K2        0.6f     // µM: ингибирование/ретракция
+#define GROWTH_CONE_K_BRANCH  0.3f     // µM: Ca²⁺ для ветвления
+#define GROWTH_CONE_K_SEMA    0.02f    // мкм/с: ретракция при occ_Sema3A=1 (коллапс, Takahashi 1999)
+#define GROWTH_CONE_SEG_MAX   20.0f    // мкм: длина tip, после которой вставка нового сегмента (λ≈150-700 мкм)
+#define GROWTH_CONE_SEG_MIN   2.0f     // мкм: длина, ниже которой отросток элиминируется (размер филоподии)
+#define GROWTH_CONE_TIP_LEN   5.0f     // мкм: длина нового tip-сегмента (F-актиновая зона конуса)
+#define GROWTH_CONE_K_TURN    0.00029f // рад/с: поворот direction при ΔCa=1µM (~1°/мин, Zheng 2000)
+
+static inline BIOCORE_HOST_DEVICE float growth_cone_lt_act(float V) {
+    return 1.0f / (1.0f + exp(-(V + 20.0f) / 6.0f));  // L-type Cav, V½=−20 мВ
+}
+static inline BIOCORE_HOST_DEVICE float growth_cone_tipca_step(float ca, float occ_netrin, float V, float dt) {
+    float in = GROWTH_CONE_K_TRPC * occ_netrin + GROWTH_CONE_K_LTYPE * growth_cone_lt_act(V);
+    float pmca = GROWTH_CONE_K_PMCA * ca / (ca + GROWTH_CONE_K_PMCA_M);
+    ca += (in - pmca) / GROWTH_CONE_BUF * dt;
+    if (ca < 0.0f) ca = 0.0f;
+    return ca;
+}
+static inline BIOCORE_HOST_DEVICE float growth_cone_velong(float ca) {
+    return GROWTH_CONE_VMAX * ca / (ca + GROWTH_CONE_K1) * (GROWTH_CONE_K2 - ca) / GROWTH_CONE_K2;
+}
+static inline BIOCORE_HOST_DEVICE float growth_cone_branch(float ca) {
+    return ca / (ca + GROWTH_CONE_K_BRANCH);  // Ca²⁺-зависимость (Cline 2001); BDNF-модуляция — фаза 3
+}
+
+// Поворот направления конуса в плоскости XY на угол dtheta (рад) — steering по ΔCa (Zheng 2000).
+static inline BIOCORE_HOST_DEVICE Vec3 growth_cone_steer(Vec3 dir, float dtheta) {
+    float c = cos(dtheta), s = sin(dtheta);
+    Vec3 out;
+    out.x = dir.x * c - dir.y * s;
+    out.y = dir.x * s + dir.y * c;
+    out.z = dir.z;
+    return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CPU-only 3-арг перегрузки хелперов (для плагинов/тестов) — подставляют host-контекст &g_soa.
+// Builtin-модификаторы (device) вызывают 4-арг версии с явным SoAStorage*.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Segment* s, float dt,
+    float gamma_ps, float EC50, float tau_rise, float tau_decay, int nt_index,
+    float P_Na_ratio, float P_K_ratio, float P_Ca_ratio = 0.0f, bool is_anion = false,
+    float tau_desens = 0.0f, float K_desens = 0.0f, float mod_scale = 1.0f) {
+    return ionotropic_ghk_current(m, s, dt, &g_soa, gamma_ps, EC50, tau_rise, tau_decay, nt_index,
+                                  P_Na_ratio, P_K_ratio, P_Ca_ratio, is_anion, tau_desens, K_desens, mod_scale);
+}
+
+static inline BIOCORE_HOST_DEVICE double gi_o_ghk_effect(Modifier* m, Segment* s, float dt, int nt_index) {
+    return gi_o_ghk_effect(m, s, dt, &g_soa, nt_index);
+}
+
+static inline BIOCORE_HOST_DEVICE float gs_camp_signal(Modifier* m, Segment* s, float dt, int nt_index) {
+    return gs_camp_signal(m, s, dt, &g_soa, nt_index);
+}
+
+static inline BIOCORE_HOST_DEVICE float gq_signal(Modifier* m, Segment* s, float dt, int nt_index) {
+    return gq_signal(m, s, dt, &g_soa, nt_index);
+}
+
+static inline BIOCORE_HOST_DEVICE float glial_nt_uptake_current(
+    Modifier* m, Segment* s, float dt, int nt_index,
+    float k_m_rel, float imax_ua_cm2, float rel_per_mm,
+    int na_in, int cl_in, int k_out, int net_charge) {
+    return glial_nt_uptake_current(m, s, dt, &g_soa, nt_index, k_m_rel, imax_ua_cm2, rel_per_mm,
+                                   na_in, cl_in, k_out, net_charge);
+}
+
+static inline BIOCORE_HOST_DEVICE float camp_pka_step(Modifier* m, Segment* s, float dt) {
+    return camp_pka_step(m, s, dt, &g_soa);
+}
+
+static inline BIOCORE_HOST_DEVICE float plc_ip3_dag_step(Modifier* m, Segment* s, float dt) {
+    return plc_ip3_dag_step(m, s, dt, &g_soa);
+}
+
+static inline BIOCORE_HOST_DEVICE double hcn_generic_current(Modifier* m, Segment* s, float dt,
+    float default_vhalf, float default_tau_open, float default_gamma) {
+    return hcn_generic_current(m, s, dt, &g_soa, default_vhalf, default_tau_open, default_gamma);
+}
+
+static inline BIOCORE_HOST_DEVICE float pkc_step(Modifier* m, Segment* s, float dt) {
+    return pkc_step(m, s, dt, &g_soa);
+}
+
+// ── CPU-only 1-арг перегрузки segment_*-хелперов (для плагинов/тестов) ──
+static inline BIOCORE_HOST_DEVICE float segment_cabp4_bound(const Segment* s) {
+    return segment_cabp4_bound(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_camp_um(const Segment* s) {
+    return segment_camp_um(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_pka_act(const Segment* s) {
+    return segment_pka_act(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_ip3_mm(const Segment* s) {
+    return segment_ip3_mm(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_dag(const Segment* s) {
+    return segment_dag(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_pkc_act(const Segment* s) {
+    return segment_pkc_act(&g_soa, s);
+}
+static inline BIOCORE_HOST_DEVICE float segment_p38_act(const Segment* s) {
+    return segment_p38_act(&g_soa, s);
+}
+
+
+// ── CPU-only перегрузки (для плагинов/тестов): host-контекст &g_soa ──
+static inline BIOCORE_HOST_DEVICE void bouton_ca_step(const Segment* pre, Synapse* syn, float dt) {
+    bouton_ca_step(&g_soa, pre, syn, dt);
 }

@@ -5,6 +5,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include <cmath>
 #include <cstring>
@@ -58,8 +59,8 @@ TEST_CASE("CPU: V_m stays within bounds", "[simulation_host]") {
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 2;
 
     uint64_t tick = 0;
@@ -85,7 +86,7 @@ TEST_CASE("CPU: I_buffer resets after tick", "[simulation_host]") {
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
     uint64_t tick = 0;
@@ -121,7 +122,7 @@ TEST_CASE("CPU: Axial current flows between segments", "[simulation_host]") {
     init_biological_library();
 
     const int N = 2;
-    Segment segs[N];
+    Segment segs[N]; for(int _i=0;_i<N;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     IntraConnection conns[1];
 
     for (int i = 0; i < N; i++) {
@@ -170,7 +171,7 @@ TEST_CASE("CPU: Zero connections", "[simulation_host]") {
 TEST_CASE("CPU: Synaptic transmission", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = 0.0f;
     segs[0].length = 100.0f;
@@ -185,7 +186,7 @@ TEST_CASE("CPU: Synaptic transmission", "[simulation_host]") {
     segs[1].length = 100.0f;
     segs[1].radius = 10.0f;
     segs[1].ATP_level = 1.0f;
-    segs[1].modifiers[0] = {MOD_NT_RECEPTOR_AMPA, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&segs[1], 0) = {MOD_NT_RECEPTOR_AMPA, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     segs[1].modifier_count = 1;
 
     Synapse syn = {};
@@ -202,7 +203,7 @@ TEST_CASE("CPU: Synaptic transmission", "[simulation_host]") {
     uint64_t tick = 0;
     core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
 
-    REQUIRE(syn.cleft_neurotransmitter[NT_GLUTAMATE] > 0.0f);
+    REQUIRE(syn_cleft_nt(&syn, NT_GLUTAMATE) > 0.0f);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -211,7 +212,7 @@ TEST_CASE("CPU: Synaptic transmission", "[simulation_host]") {
 TEST_CASE("CPU: Synapse refractory period", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = 0.0f;
     segs[0].length = 100.0f;
@@ -237,12 +238,12 @@ TEST_CASE("CPU: Synapse refractory period", "[simulation_host]") {
     uint64_t tick = 0;
 
     core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
-    float nt_after_first = syn.cleft_neurotransmitter[NT_GLUTAMATE];
+    float nt_after_first = syn_cleft_nt(&syn, NT_GLUTAMATE);
     REQUIRE(syn.refractory > 0);
 
     segs[0].V_m = 0.0f;
     core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
-    float nt_after_second = syn.cleft_neurotransmitter[NT_GLUTAMATE];
+    float nt_after_second = syn_cleft_nt(&syn, NT_GLUTAMATE);
     REQUIRE(nt_after_second < nt_after_first);
 }
 
@@ -261,13 +262,13 @@ TEST_CASE("CPU: Myelin blocks ionotropic currents", "[simulation_host]") {
     seg_no_myelin.length = 100.0f;
     seg_no_myelin.radius = 10.0f;
     seg_no_myelin.ATP_level = 1.0f;
-    seg_no_myelin.modifiers[0] = {MOD_KV11, {0,0,0}, 5.0f, {0.8f, 1.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg_no_myelin, 0) = {MOD_KV11, {0,0,0}, 5.0f, {0.8f, 1.0f}, 2, 0, {0,0}};
     seg_no_myelin.modifier_count = 1;
 
     // Миелиновый сегмент: тот же ID (тот же тепловой шум), + MOD_MYELIN
     Segment seg_myelin = seg_no_myelin;
     seg_myelin.id = 1;
-    seg_myelin.modifiers[1] = {MOD_MYELIN, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg_myelin, 1) = {MOD_MYELIN, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg_myelin.modifier_count = 2;
 
     // Много тиков: ток накапливается, шум усредняется
@@ -301,7 +302,7 @@ TEST_CASE("CPU: Arbitrary mode", "[simulation_host]") {
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
     uint64_t tick = 0;
@@ -314,7 +315,7 @@ TEST_CASE("CPU: Arbitrary mode", "[simulation_host]") {
 TEST_CASE("CPU: Ion diffusion between connected segments", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = -65.0f;
     segs[0].intra_ions[ION_NA] = 20.0f;
@@ -348,7 +349,7 @@ TEST_CASE("CPU: Ion diffusion between connected segments", "[simulation_host]") 
 TEST_CASE("CPU: ATP diffusion", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = -65.0f;
     segs[0].ATP_level = 2.0f;
@@ -376,7 +377,7 @@ TEST_CASE("CPU: ATP diffusion", "[simulation_host]") {
 TEST_CASE("CPU: Heat diffusion", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = -65.0f;
     segs[0].temperature = 315.0f;
@@ -416,7 +417,7 @@ TEST_CASE("CPU: V_m clamped to bounds", "[simulation_host]") {
     seg.intra_ions[ION_NA] = 10.0f;  seg.extra_ions[ION_NA] = 140.0f;
     seg.intra_ions[ION_K]  = 140.0f; seg.extra_ions[ION_K]  = 4.0f;
     seg.intra_ions[ION_CL] = 10.0f;  seg.extra_ions[ION_CL] = 120.0f;
-    seg.modifiers[0] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 1;
 
     uint64_t tick = 0;
@@ -477,7 +478,7 @@ TEST_CASE("CPU: Invalid synapse indices ignored", "[simulation_host]") {
 TEST_CASE("CPU: Extra ions diffusion between connected segments", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1; segs[0].V_m = -65.0f;
     segs[0].length = 100.0f; segs[0].radius = 10.0f;
     segs[0].extra_ions[ION_K] = 20.0f;
@@ -507,15 +508,15 @@ TEST_CASE("CPU: Extra ions diffusion between connected segments", "[simulation_h
 TEST_CASE("CPU: Intra-nt diffusion between connected segments", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1; segs[0].V_m = -65.0f;
     segs[0].length = 100.0f; segs[0].radius = 10.0f;
-    segs[0].intra_nt[NT_DOPAMINE] = 2.0f;
+    seg_intra_nt(&segs[0], NT_DOPAMINE) = 2.0f;
     segs[0].ATP_level = 1.0f;
 
     segs[1].id = 2; segs[1].V_m = -65.0f;
     segs[1].length = 100.0f; segs[1].radius = 10.0f;
-    segs[1].intra_nt[NT_DOPAMINE] = 0.0f;
+    seg_intra_nt(&segs[1], NT_DOPAMINE) = 0.0f;
     segs[1].ATP_level = 1.0f;
 
     IntraConnection conn = {0, 1, 1};
@@ -523,8 +524,8 @@ TEST_CASE("CPU: Intra-nt diffusion between connected segments", "[simulation_hos
     uint64_t tick = 0;
     core_run_tick(segs, 2, &conn, 1, nullptr, 0, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
 
-    REQUIRE(segs[0].intra_nt[NT_DOPAMINE] < 2.0f);
-    REQUIRE(segs[1].intra_nt[NT_DOPAMINE] > 0.0f);
+    REQUIRE(seg_intra_nt(&segs[0], NT_DOPAMINE) < 2.0f);
+    REQUIRE(seg_intra_nt(&segs[1], NT_DOPAMINE) > 0.0f);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -533,15 +534,15 @@ TEST_CASE("CPU: Intra-nt diffusion between connected segments", "[simulation_hos
 TEST_CASE("CPU: Neurotransmitter diffusion (volume transmission)", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1; segs[0].V_m = -65.0f;
     segs[0].length = 100.0f; segs[0].radius = 10.0f;
-    segs[0].neurotransmitter[NT_GLUTAMATE] = 3.0f;
+    seg_neuro_nt(&segs[0], NT_GLUTAMATE) = 3.0f;
     segs[0].ATP_level = 1.0f;
 
     segs[1].id = 2; segs[1].V_m = -65.0f;
     segs[1].length = 100.0f; segs[1].radius = 10.0f;
-    segs[1].neurotransmitter[NT_GLUTAMATE] = 1.0f;
+    seg_neuro_nt(&segs[1], NT_GLUTAMATE) = 1.0f;
     segs[1].ATP_level = 1.0f;
 
     IntraConnection conn = {0, 1, 1};
@@ -549,8 +550,8 @@ TEST_CASE("CPU: Neurotransmitter diffusion (volume transmission)", "[simulation_
     uint64_t tick = 0;
     core_run_tick(segs, 2, &conn, 1, nullptr, 0, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
 
-    REQUIRE(segs[0].neurotransmitter[NT_GLUTAMATE] < 3.0f);
-    REQUIRE(segs[1].neurotransmitter[NT_GLUTAMATE] > 1.0f);
+    REQUIRE(seg_neuro_nt(&segs[0], NT_GLUTAMATE) < 3.0f);
+    REQUIRE(seg_neuro_nt(&segs[1], NT_GLUTAMATE) > 1.0f);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -560,17 +561,17 @@ TEST_CASE("CPU: Large molecules diffuse slower than small ones", "[simulation_ho
     init_biological_library();
 
     // ATP (M=507 Да) vs Glycine (M=75 Да)
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1; segs[0].V_m = -65.0f;
     segs[0].length = 100.0f; segs[0].radius = 10.0f;
-    segs[0].intra_nt[NT_ATP] = 2.0f;
-    segs[0].intra_nt[NT_GLYCINE] = 2.0f;
+    seg_intra_nt(&segs[0], NT_ATP) = 2.0f;
+    seg_intra_nt(&segs[0], NT_GLYCINE) = 2.0f;
     segs[0].ATP_level = 1.0f;
 
     segs[1].id = 2; segs[1].V_m = -65.0f;
     segs[1].length = 100.0f; segs[1].radius = 10.0f;
-    segs[1].intra_nt[NT_ATP] = 0.0f;
-    segs[1].intra_nt[NT_GLYCINE] = 0.0f;
+    seg_intra_nt(&segs[1], NT_ATP) = 0.0f;
+    seg_intra_nt(&segs[1], NT_GLYCINE) = 0.0f;
     segs[1].ATP_level = 1.0f;
 
     IntraConnection conn = {0, 1, 1};
@@ -579,8 +580,8 @@ TEST_CASE("CPU: Large molecules diffuse slower than small ones", "[simulation_ho
     core_run_tick(segs, 2, &conn, 1, nullptr, 0, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
 
     // Глицин (лёгкий) диффундирует быстрее ATP (тяжёлый)
-    float glycine_loss = 2.0f - segs[0].intra_nt[NT_GLYCINE];
-    float atp_loss    = 2.0f - segs[0].intra_nt[NT_ATP];
+    float glycine_loss = 2.0f - seg_intra_nt(&segs[0], NT_GLYCINE);
+    float atp_loss    = 2.0f - seg_intra_nt(&segs[0], NT_ATP);
     REQUIRE(glycine_loss > atp_loss);
 }
 
@@ -590,7 +591,7 @@ TEST_CASE("CPU: Large molecules diffuse slower than small ones", "[simulation_ho
 TEST_CASE("CPU: Neurotransmitter clearance", "[simulation_host]") {
     init_biological_library();
 
-    Segment segs[2] = {};
+    Segment segs[2] = {}; for(int _i=0;_i<2;_i++) segs[_i].nt_offset = _i*2*g_nt_count;
     segs[0].id = 1;
     segs[0].V_m = 0.0f;
     segs[0].length = 100.0f;
@@ -615,7 +616,7 @@ TEST_CASE("CPU: Neurotransmitter clearance", "[simulation_host]") {
 
     uint64_t tick = 0;
     core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
-    float nt_peak = syn.cleft_neurotransmitter[NT_GLUTAMATE];
+    float nt_peak = syn_cleft_nt(&syn, NT_GLUTAMATE);
     REQUIRE(nt_peak > 0.0f);
 
     for (int i = 0; i < 100; i++) {
@@ -624,5 +625,73 @@ TEST_CASE("CPU: Neurotransmitter clearance", "[simulation_host]") {
         core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
     }
 
-    REQUIRE(syn.cleft_neurotransmitter[NT_GLUTAMATE] < nt_peak * 0.9f);
+    REQUIRE(syn_cleft_nt(&syn, NT_GLUTAMATE) < nt_peak * 0.9f);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NT-перенос через синапс для динамических NT (idx ≥ NT_COUNT)
+// ═══════════════════════════════════════════════════════════════════
+TEST_CASE("CPU: octopamine transfers through synapse (g_nt_count)", "[simulation_host]") {
+    init_biological_library();
+    REQUIRE(g_nt_count > NT_COUNT);  // октопамин(15)/тирамин(16) зарегистрированы
+
+    Segment segs[2] = {};
+    segs[0].nt_offset = 0;
+    segs[1].nt_offset = 2 * (uint32_t)g_nt_count;
+    segs[0].id = 1; segs[0].V_m = -65.0f; segs[0].length = 100.0f; segs[0].radius = 10.0f; segs[0].ATP_level = 1.0f;
+    segs[1].id = 2; segs[1].V_m = -65.0f; segs[1].length = 100.0f; segs[1].radius = 10.0f; segs[1].ATP_level = 1.0f;
+
+    Synapse syn = {};
+    syn.nt_offset = 4 * (uint32_t)g_nt_count;  // cleft-область (после 2 сегментов)
+    syn.id = 1;
+    syn.pre_segment = 0;
+    syn.post_segment = 1;
+    syn.type = SYNAPSE_TYPE_CHEMICAL;
+    syn.release_probability = 0.0f;  // нет выброса — изолируем только перенос cleft→post
+    syn.release_amount = 0.0f;
+    syn.bouton_Ca = 0.0f;
+    syn.tau_clearance = 5.0f;
+
+    syn_cleft_nt(&syn, NT_OCTOPAMINE) = 1.0f;  // как если бы пептид/октопамин уже в щели
+
+    uint64_t tick = 0;
+    core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
+
+    // Октопамин (idx 15 ≥ NT_COUNT) должен дойти до постсегмента
+    REQUIRE(seg_neuro_nt(&segs[1], NT_OCTOPAMINE) > 0.0f);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Пептидергический синапс → DCV-выброс (Syt7, градуированный) — #163
+// ═══════════════════════════════════════════════════════════════════
+TEST_CASE("CPU: peptidergic synapse uses DCV release (graded, not quantum)", "[simulation_host]") {
+    init_biological_library();
+
+    Segment segs[2] = {};
+    segs[0].nt_offset = 0;
+    segs[1].nt_offset = 2 * (uint32_t)g_nt_count;
+    segs[0].id = 1; segs[0].V_m = 0.0f; segs[0].length = 100.0f; segs[0].radius = 10.0f; segs[0].ATP_level = 1.0f;
+    segs[1].id = 2; segs[1].V_m = -65.0f; segs[1].length = 100.0f; segs[1].radius = 10.0f; segs[1].ATP_level = 1.0f;
+
+    Synapse syn = {};
+    syn.nt_offset = 4 * (uint32_t)g_nt_count;
+    syn.id = 1;
+    syn.pre_segment = 0;
+    syn.post_segment = 1;
+    syn.type = SYNAPSE_TYPE_CHEMICAL;
+    syn.release_probability = 1.0f;
+    syn.release_amount = 200.0f;   // квант (для быстрого Syt1 был бы полный)
+    syn.tau_clearance = 5.0f;
+    syn.bouton_Ca = 0.1f;          // 100 µM — выше Syt7 Kd=2µM
+    syn.RRP = 100.0f;              // DCV-пул (везикулы)
+    syn.post_receptor_count = 1;
+    syn.post_receptors[0].type = MOD_NPFR;  // пептидергический
+    syn.post_receptors[0].density = 1.0f;
+
+    uint64_t tick = 0;
+    core_run_tick(segs, 2, nullptr, 0, &syn, 1, MODE_BIOLOGICAL, &tick, 0.01f, STIM_NULL, nullptr, nullptr);
+
+    float cleft = syn_cleft_nt(&syn, NT_NPF);
+    REQUIRE(cleft > 0.0f);       // пептид выброшен
+    REQUIRE(cleft < 200.0f);     // градуированный (Syt7), НЕ полный квант Syt1
 }

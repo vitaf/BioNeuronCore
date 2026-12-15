@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdlib>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include "plugin_manager.h"
 

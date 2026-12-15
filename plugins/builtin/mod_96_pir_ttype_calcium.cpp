@@ -66,8 +66,8 @@ double pir_ttype_current_impl(Modifier* m, Segment* s, float dt) {
     double P_single = ghk_single_channel_P(gamma_ps, 2.0f, GHK_CBAR_CA_MM);
 
     // ── 5-HT/DA-подавление ──────────────────────────────────────────
-    float ht = s->neurotransmitter[NT_SEROTONIN];
-    float da = s->neurotransmitter[NT_DOPAMINE];
+    float ht = seg_neuro_nt(s, NT_SEROTONIN);
+    float da = seg_neuro_nt(s, NT_DOPAMINE);
     float suppression = 1.0f / (1.0f + (ht + da) / EC50_5HTDA);
     double mod = (1.0 - 0.7 * suppression);  // до 70% подавления
 

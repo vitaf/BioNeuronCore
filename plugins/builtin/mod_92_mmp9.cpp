@@ -20,8 +20,8 @@ static double mmp9_current_impl(Modifier* m, Segment* s, float dt) {
     // MMP-9 transcription depends on ERK + NF-kB (nuclear)
     float erk = 0.0f, nfkb = 0.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++) {
-        if (s->modifiers[j].type == MOD_MAPK_ERK) erk = s->modifiers[j].state[3];
-        if (s->modifiers[j].type == MOD_IKK_NFKB) nfkb = s->modifiers[j].state[3];
+        if (seg_modifier(s, j).type == MOD_MAPK_ERK) erk = seg_modifier(s, j).state[3];
+        if (seg_modifier(s, j).type == MOD_IKK_NFKB) nfkb = seg_modifier(s, j).state[3];
     }
     float mmp9_transcription = (erk + nfkb) * 0.5f;
 

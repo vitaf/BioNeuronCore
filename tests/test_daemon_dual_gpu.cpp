@@ -70,8 +70,8 @@ TEST_CASE("daemon_dual_gpu: backendForDevice finds correct backend", "[daemon][g
     for (int i = 0; i < (int)devs.size(); i++) {
         auto* bh = server.backendForDevice(i);
         REQUIRE(bh != nullptr);
-        // backend_type должен совпадать
-        REQUIRE(bh->backend_type == devs[i].backend_type);
+        // Единый acpp-бэкенд: backend_type теперь per-device (cuda/ocl), а не per-.so.
+        // backendForDevice возвращает единственный бэкенд для любого устройства.
         // Все обязательные функции должны быть не-null
         REQUIRE(bh->create_ != nullptr);
         REQUIRE(bh->destroy_ != nullptr);

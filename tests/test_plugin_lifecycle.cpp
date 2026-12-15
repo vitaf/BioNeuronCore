@@ -11,8 +11,12 @@
 #include <cstdio>
 #include <sys/stat.h>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "plugin_manager.h"
 #include "modifier_interface.h"
+
+// Экспорт nt_registry-глобалов (g_soa/g_mod_storage/...) для dlopen-плагинов.
+void* _keep_nt_registry_globals = (void*)&g_soa;
 
 static const char* BUILTIN_DIR = ".";  // plugin_load_builtin добавляет /plugins/builtin
 
@@ -67,10 +71,10 @@ TEST_CASE("plugin_modifier_category for builtin types", "[plugin][category]") {
     plugin_manager_init();
     REQUIRE(plugin_load_builtin(BUILTIN_DIR) > 0);
 
-    // Проверяем ключевые категории
-    const char* cat_nak = plugin_modifier_category(0);
-    REQUIRE(cat_nak != nullptr);
-    REQUIRE(strlen(cat_nak) > 0);
+    // Проверяем ключевые категории (тип 0 = MOD_RESERVED_0 — удалён в Фазе 4, пропускаем)
+    const char* cat_cl = plugin_modifier_category(MOD_IONOTROPIC_CL);
+    REQUIRE(cat_cl != nullptr);
+    REQUIRE(strlen(cat_cl) > 0);
 
     const char* cat_ampa = plugin_modifier_category(8);
     REQUIRE(cat_ampa != nullptr);
@@ -85,7 +89,7 @@ TEST_CASE("plugin_modifier_description returns non-empty", "[plugin][desc]") {
     plugin_manager_init();
     REQUIRE(plugin_load_builtin(BUILTIN_DIR) > 0);
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 1; i < 5; i++) {  // тип 0 = MOD_RESERVED_0 (удалён в Фазе 4) — пропускаем
         const char* desc = plugin_modifier_description((uint8_t)i);
         REQUIRE(desc != nullptr);
     }

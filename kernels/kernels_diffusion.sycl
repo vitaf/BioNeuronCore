@@ -1,0 +1,274 @@
+// Copyright (c) 2026 Фешин Виталий Александрович / Vitaly Alexandrovich Feshin.
+// E-mail: feshin2004@mail.ru, vfeshin@mindcopy.ru. Тел.: +7(918)345-75-18.
+// Краснодар, Россия / Krasnodar, Russia. Все права защищены. All rights reserved.
+
+// kernels_diffusion.sycl — GPU-порт шага 2.5 (электродиффузия, Нернст-Планк).
+// SINGLE SOURCE с include/diffusion_kernel.h (host-модель): Scharfetter-Gummel flux +
+// внеклеточный φ_e (volume conductor, Якоби) + bath-релаксация. Сабстеппинг INTRA/EXTRA.
+// Портировано 1:1 из run_diffusion_step() — паритет с CPU/SYCL-host должен быть в пределах допуска.
+
+#include <sycl/sycl.hpp>
+#include "types.h"
+#include "kernel_dispatch.h"
+#include "modifier_helpers.h"
+#include "run_tick_common.h"
+
+// Валентности и коэффициенты диффузии (constexpr — полностью инлайнятся в device-код).
+static constexpr float NP_Z[ION_COUNT] = { NP_Z_NA, NP_Z_K, NP_Z_CA, NP_Z_CL, NP_Z_MG, NP_Z_A, NP_Z_H };
+static constexpr float DIFF_C[ION_COUNT] = { DIFF_NA, DIFF_K, DIFF_CA, DIFF_CL, DIFF_MG, DIFF_A, DIFF_H };
+
+// ── Геометрия контакта (r_min/area_conn/dist/объёмы) — совпадает с diffusion_kernel.h ──
+static inline void conn_geometry(const Segment* a, const Segment* b,
+                                 float& r_min, float& area_conn, float& dist,
+                                 float& vol_a, float& vol_b) {
+    r_min = a->radius < b->radius ? a->radius : b->radius;
+    area_conn = PI * r_min * r_min;
+    if (area_conn < 1e-6f) area_conn = 1e-6f;
+    dist = (a->length + b->length) * 0.5f;
+    if (dist < 0.1f) dist = 0.1f;
+    vol_a = (float)segment_volume_compute(a);
+    vol_b = (float)segment_volume_compute(b);
+    if (vol_a < 1e-6f) vol_a = 1e-6f;
+    if (vol_b < 1e-6f) vol_b = 1e-6f;
+}
+
+void compute_diffusion(sycl::queue& q,
+                       Segment* segs, uint32_t num_segs,
+                       IntraConnection* conns, uint32_t num_conns,
+                       float dt,
+                       double* extra_delta, double* intra_delta_acc,
+                       float* intra_nt_delta, float* nt_delta,
+                       float* atp_delta, float* temp_delta, float* txn_delta,
+                       double* g_diag, double* g_offdiag, double* i_np_diff,
+                       double* offdiag, double* V_old, double* V_new,
+                       double* phi_e, double* phi_new,
+                       double* sigma_e, double* g_bath, double* diag,
+                       const SoAStorage* st) {
+    if (num_conns == 0 || num_segs == 0) return;
+
+    // ═══ 1. solve_phi_e: внеклеточный потенциал из мембранных токов ═══
+    // σ_e = F²/(RT)·Σ z²·D·c; g_bath = σ_e·area/D_BATH_UM; diag = g_bath + Σ g_e,ij.
+    q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+        double s = 0.0;
+        for (int ion = 0; ion < ION_COUNT; ion++)
+            s += NP_Z[ion] * NP_Z[ion] * DIFF_C[ion] * segs[i].extra_ions[ion];
+        sigma_e[i] = SIGMA_E_FACTOR * s;
+        g_bath[i] = sigma_e[i] * segment_membrane_area(&segs[i]) / D_BATH_UM;
+        diag[i] = g_bath[i];
+        phi_e[i] = 0.0;
+    }).wait();
+
+    q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+        uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+        if (a >= num_segs || b >= num_segs) { g_offdiag[i] = 0.0f; return; }
+        float r_min, area_conn, dist, vol_a, vol_b;
+        conn_geometry(&segs[a], &segs[b], r_min, area_conn, dist, vol_a, vol_b);
+        double g = 0.5 * (sigma_e[a] + sigma_e[b]) * area_conn / dist;
+        g_offdiag[i] = (float)g;
+        sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(diag[a]).fetch_add(g);
+        sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(diag[b]).fetch_add(g);
+    }).wait();
+
+    // Якоби φ_i = (Σ_j g_ij·φ_j − I_m,i)/diag_i.
+    for (int iter = 0; iter < PHI_E_ITER; iter++) {
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) { phi_new[i] = 0.0; }).wait();
+        q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+            uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+            if (a >= num_segs || b >= num_segs) return;
+            double g = (double)g_offdiag[i];
+            if (g <= 0.0) return;
+            double pa = g * phi_e[b], pb = g * phi_e[a];
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(phi_new[a]).fetch_add(pa);
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(phi_new[b]).fetch_add(pb);
+        }).wait();
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+            double v = (diag[i] > 1e-9) ? (phi_new[i] - segs[i].I_buffer) / diag[i] : 0.0;
+            if (v > 10.0) v = 10.0;
+            if (v < -10.0) v = -10.0;
+            phi_e[i] = v;
+        }).wait();
+    }
+
+    // ═══ 2. Внутриклеточный Нернст-Планк (полу-неявный, сабстеппинг) ═══
+    const float dt_sub = dt / INTRA_SUBSTEPS;
+    for (int sub = 0; sub < INTRA_SUBSTEPS; sub++) {
+        // Сброс накоплений (intra_delta_acc — double, g_diag/i_np_diff — float)
+        q.memset(intra_delta_acc, 0, (size_t)num_segs * ION_COUNT * sizeof(double));
+        q.memset(g_diag, 0, (size_t)num_segs * sizeof(double));
+        q.memset(i_np_diff, 0, (size_t)num_segs * sizeof(double));
+        q.wait();
+
+        // Шаг A: SG flux → концентрации + полный I_np + chord g_axial.
+        q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+            uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+            if (a >= num_segs || b >= num_segs) return;
+            if (conns[i].is_intracellular == 0) return;  // только осевая связь
+
+            float r_min, area_conn, dist, vol_a, vol_b;
+            conn_geometry(&segs[a], &segs[b], r_min, area_conn, dist, vol_a, vol_b);
+
+            float sigma_i = 0.0f;
+            for (int ion = 0; ion < ION_COUNT; ion++) {
+                float C_bar = 0.5f * (segs[a].intra_ions[ion] + segs[b].intra_ions[ion]);
+                sigma_i += NP_Z[ion] * NP_Z[ion] * DIFF_C[ion] * C_bar;
+            }
+            double g_ax = SIGMA_E_FACTOR * sigma_i * area_conn / dist;
+            g_offdiag[i] = g_ax;
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(g_diag[a]).fetch_add(g_ax);
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(g_diag[b]).fetch_add(g_ax);
+
+            float dV = (segs[a].V_m + (float)phi_e[a]) - (segs[b].V_m + (float)phi_e[b]);
+            float I_np = 0.0f;
+            for (int ion = 0; ion < ION_COUNT; ion++) {
+                float Ca = segs[a].intra_ions[ion];
+                float Cb = segs[b].intra_ions[ion];
+                float x = NP_Z[ion] * NP_F_RT_MV * dV;
+                float flux = DIFF_C[ion] * area_conn * dt_sub / dist *
+                             (Ca * sg_bernoulli(-x) - Cb * sg_bernoulli(x));
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    intra_delta_acc[(size_t)a * ION_COUNT + ion]).fetch_add(-(double)flux / vol_a);
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    intra_delta_acc[(size_t)b * ION_COUNT + ion]).fetch_add((double)flux / vol_b);
+                I_np += NP_Z[ion] * NP_CHARGE_TO_PA * flux / dt_sub;
+            }
+            double i_diff = I_np - g_ax * dV;
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(i_np_diff[a]).fetch_add(i_diff);
+            sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(i_np_diff[b]).fetch_add(-i_diff);
+        }).wait();
+
+        // Шаг B: полу-неявный backward-Euler Якоби для V_m.
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+            V_old[i] = segs[i].V_m;
+            V_new[i] = segs[i].V_m;
+        }).wait();
+
+        for (int iter = 0; iter < NP_JACOBI_ITER; iter++) {
+            q.memset(offdiag, 0, (size_t)num_segs * sizeof(double));
+            q.wait();
+            q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+                uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+                if (a >= num_segs || b >= num_segs) return;
+                if (conns[i].is_intracellular == 0) return;
+                double oa = g_offdiag[i] * V_new[b];
+                double ob = g_offdiag[i] * V_new[a];
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(offdiag[a]).fetch_add(oa);
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(offdiag[b]).fetch_add(ob);
+            }).wait();
+            q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+                float C_dt = segment_capacitance(st, &segs[i]) / dt_sub;
+                if (C_dt < 1e-9f) C_dt = 1e-9f;
+                V_new[i] = (C_dt * V_old[i] + i_np_diff[i] + offdiag[i]) / (C_dt + g_diag[i]);
+            }).wait();
+        }
+
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) { segs[i].V_m = V_new[i]; }).wait();
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+            for (int ion = 0; ion < ION_COUNT; ion++)
+                segs[i].intra_ions[ion] += (float)intra_delta_acc[(size_t)i * ION_COUNT + ion];
+        }).wait();
+    }
+
+    // ═══ 3. Внеклеточная диффузия + электромиграция (сабстеппинг) ═══
+    const float dt_sub_e = dt / EXTRA_SUBSTEPS;
+    for (int sub = 0; sub < EXTRA_SUBSTEPS; sub++) {
+        q.memset(extra_delta, 0, (size_t)num_segs * ION_COUNT * sizeof(double));
+        q.wait();
+        q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+            uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+            if (a >= num_segs || b >= num_segs) return;
+            float r_min, area_conn, dist, vol_a, vol_b;
+            conn_geometry(&segs[a], &segs[b], r_min, area_conn, dist, vol_a, vol_b);
+            for (int ion = 0; ion < ION_COUNT; ion++) {
+                double Ca = segs[a].extra_ions[ion];
+                double Cb = segs[b].extra_ions[ion];
+                double dphi = phi_e[a] - phi_e[b];
+                float x = NP_Z[ion] * NP_F_RT_MV * (float)dphi;
+                double flux = DIFF_C[ion] * area_conn * dt_sub_e / dist *
+                              (Ca * sg_bernoulli(-x) - Cb * sg_bernoulli(x));
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    extra_delta[(size_t)a * ION_COUNT + ion]).fetch_add(-flux / (vol_a * EXTRA_VOLUME_RATIO));
+                sycl::atomic_ref<double, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    extra_delta[(size_t)b * ION_COUNT + ion]).fetch_add(flux / (vol_b * EXTRA_VOLUME_RATIO));
+            }
+        }).wait();
+        q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+            for (int ion = 0; ion < ION_COUNT; ion++)
+                segs[i].extra_ions[ion] += extra_delta[(size_t)i * ION_COUNT + ion];
+        }).wait();
+    }
+
+    // ═══ 4. NT/ATP/температура/транскрипция (первый проход — дельты) ═══
+    q.memset(intra_nt_delta, 0, (size_t)num_segs * st->nt_count * sizeof(float));
+    q.memset(nt_delta, 0, (size_t)num_segs * st->nt_count * sizeof(float));
+    q.memset(atp_delta, 0, (size_t)num_segs * sizeof(float));
+    q.memset(temp_delta, 0, (size_t)num_segs * sizeof(float));
+    q.memset(txn_delta, 0, (size_t)num_segs * sizeof(float));
+    q.wait();
+
+    q.parallel_for(sycl::range<1>(num_conns), [=](sycl::id<1> i) {
+        uint32_t a = conns[i].segment_a, b = conns[i].segment_b;
+        if (a >= num_segs || b >= num_segs) return;
+        float r_min, area_conn, dist, vol_a, vol_b;
+        conn_geometry(&segs[a], &segs[b], r_min, area_conn, dist, vol_a, vol_b);
+        bool extra_only = (conns[i].is_intracellular == 0);
+
+        if (!extra_only) {
+            for (int nt = 0; nt < st->nt_count; nt++) {
+                float dC = seg_intra_nt(st, &segs[a], nt) - seg_intra_nt(st, &segs[b], nt);
+                if (dC < 1e-12f && dC > -1e-12f) continue;
+                float D = nt_diffusion_coeff(nt);
+                float flux = D * area_conn * dC * dt / dist;
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    intra_nt_delta[(size_t)a * st->nt_count + nt]).fetch_add(-flux / vol_a);
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                    intra_nt_delta[(size_t)b * st->nt_count + nt]).fetch_add(flux / vol_b);
+            }
+        }
+        for (int nt = 0; nt < st->nt_count; nt++) {
+            float dC = seg_neuro_nt(st, &segs[a], nt) - seg_neuro_nt(st, &segs[b], nt);
+            if (dC < 1e-12f && dC > -1e-12f) continue;
+            float D = nt_diffusion_coeff(nt);
+            float flux = D * area_conn * dC * dt / dist;
+            sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                nt_delta[(size_t)a * st->nt_count + nt]).fetch_add(-flux / vol_a);
+            sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(
+                nt_delta[(size_t)b * st->nt_count + nt]).fetch_add(flux / vol_b);
+        }
+        if (!extra_only) {
+            float dATP = segs[a].ATP_level - segs[b].ATP_level;
+            if (dATP > 1e-12f || dATP < -1e-12f) {
+                float flux = DIFF_ATP * area_conn * dATP * dt / dist;
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(atp_delta[a]).fetch_add(-flux / vol_a);
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(atp_delta[b]).fetch_add(flux / vol_b);
+            }
+            float dT = segs[a].temperature - segs[b].temperature;
+            if (dT > 0.001f || dT < -0.001f) {
+                float flux = DIFF_HEAT * area_conn * dT * dt / dist;
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(temp_delta[a]).fetch_add(-flux / vol_a);
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(temp_delta[b]).fetch_add(flux / vol_b);
+            }
+            float dTxn = segs[a].transcription_signal - segs[b].transcription_signal;
+            if (dTxn > 1e-9f || dTxn < -1e-9f) {
+                float flux = 0.01f * area_conn * dTxn * dt / dist;
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(txn_delta[a]).fetch_add(-flux / vol_a);
+                sycl::atomic_ref<float, sycl::memory_order::relaxed, sycl::memory_scope::device>(txn_delta[b]).fetch_add(flux / vol_b);
+            }
+        }
+    }).wait();
+
+    // ═══ 5. Применение NT/ATP/temp/txn + bath-релаксация ═══
+    q.parallel_for(sycl::range<1>(num_segs), [=](sycl::id<1> i) {
+        for (int ion = 0; ion < ION_COUNT; ion++) {
+            segs[i].extra_ions[ion] += (BATH_ION[ion] - segs[i].extra_ions[ion]) * dt / BATH_TAU_MS;
+            if (segs[i].extra_ions[ion] < 1e-9) segs[i].extra_ions[ion] = 1e-9;
+            if (segs[i].extra_ions[ion] > 1000.0) segs[i].extra_ions[ion] = 1000.0;
+        }
+        for (int nt = 0; nt < st->nt_count; nt++) {
+            seg_intra_nt(st, &segs[i], nt) += intra_nt_delta[(size_t)i * st->nt_count + nt];
+            seg_neuro_nt(st, &segs[i], nt) += nt_delta[(size_t)i * st->nt_count + nt];
+        }
+        segs[i].ATP_level += atp_delta[i];
+        segs[i].temperature += temp_delta[i];
+        segs[i].transcription_signal += txn_delta[i];
+    }).wait();
+}

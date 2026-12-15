@@ -10,7 +10,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double ca_leak_current(Modifier* m, Segment* s, float dt);
+extern double ca_leak_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float V) {
     Segment s = {};
@@ -19,9 +19,9 @@ static Segment make_seg(float V) {
     s.intra_ions[ION_NA] = 15.0f; s.extra_ions[ION_NA] = 140.0f;
     s.intra_ions[ION_K]  = 140.0f; s.extra_ions[ION_K]  = 4.0f;
     s.radius = 5.64f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_CA_LEAK;
-    s.modifiers[0].density = 1.0f;
-    s.modifiers[0].state[0] = 50.0f;  // γ (пС)
+    seg_modifier(&s, 0).type = MOD_CA_LEAK;
+    seg_modifier(&s, 0).density = 1.0f;
+    seg_modifier(&s, 0).state[0] = 50.0f;  // γ (пС)
     s.modifier_count = 1;
     return s;
 }
@@ -30,17 +30,17 @@ TEST_CASE("Ca_leak: γ не меняется (state[0])", "[ca_leak]") {
     Segment s = make_seg(-60.0f);
     for (int t = 0; t < 200; t++) {
         s.V_m = (t % 2 == 0) ? -20.0f : -80.0f;
-        ca_leak_current(&s.modifiers[0], &s, 0.01f);
+        ca_leak_current(&seg_modifier(&s, 0), &s, 0.01f, &g_soa);
     }
-    REQUIRE(s.modifiers[0].state[0] == Approx(50.0f).epsilon(1e-4));
+    REQUIRE(seg_modifier(&s, 0).state[0] == Approx(50.0f).epsilon(1e-4));
 }
 
 TEST_CASE("Ca_leak: nonselective — ток конечен, Na и Ca переносятся", "[ca_leak]") {
     // TRPC7 nonselective: при V=−70 входящий Na (деполяр.), при V=+20 входящий Ca (деполяр.).
     Segment sRest = make_seg(-70.0f);
     Segment sDep = make_seg(20.0f);
-    float I_rest = ca_leak_current(&sRest.modifiers[0], &sRest, 0.01f);
-    float I_dep = ca_leak_current(&sDep.modifiers[0], &sDep, 0.01f);
+    float I_rest = ca_leak_current(&seg_modifier(&sRest, 0), &sRest, 0.01f, &g_soa);
+    float I_dep = ca_leak_current(&seg_modifier(&sDep, 0), &sDep, 0.01f, &g_soa);
     REQUIRE(std::isnan(I_rest) == false);
     REQUIRE(std::isnan(I_dep) == false);
     // Оба несут входящий ток (деполяризующий: return положителен при inward).

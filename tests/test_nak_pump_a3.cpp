@@ -23,15 +23,15 @@ static Segment make_seg(float Na_i, float K_o) {
     s.extra_ions[ION_CL] = 130.0f;
     s.ATP_level = 1.0f;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;
-    s.modifiers[0].type = MOD_PUMP_NAK_A3;
-    s.modifiers[0].density = 1000.0f;
+    seg_modifier(&s, 0).type = MOD_PUMP_NAK_A3;
+    seg_modifier(&s, 0).density = 1000.0f;
     s.modifier_count = 1;
     return s;
 }
 
 TEST_CASE("NAK_PUMP_A3: электрогенный (гиперполяризующий, ток наружу)", "[nak_pump_a3]") {
     Segment s = make_seg(15.0f, 3.0f);
-    double I = nak_pump_a3_current(&s.modifiers[0], &s, 0.1f);
+    double I = nak_pump_a3_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     REQUIRE(I < 0.0f);   // return -I_pump → гиперполяризующий
 }
 
@@ -39,8 +39,8 @@ TEST_CASE("NAK_PUMP_A3: низкое сродство к Na⁺ → usAHP (рос
     // α3 почти неактивна на покое ([Na⁺]_i=15), активируется при залпе ([Na⁺]_i=30).
     Segment s_rest  = make_seg(15.0f, 3.0f);
     Segment s_burst = make_seg(30.0f, 3.0f);
-    double I_rest  = nak_pump_a3_current(&s_rest.modifiers[0],  &s_rest,  0.1f);
-    double I_burst = nak_pump_a3_current(&s_burst.modifiers[0], &s_burst, 0.1f);
+    double I_rest  = nak_pump_a3_current(&seg_modifier(&s_rest, 0),  &s_rest,  0.1f, &g_soa);
+    double I_burst = nak_pump_a3_current(&seg_modifier(&s_burst, 0), &s_burst, 0.1f, &g_soa);
     REQUIRE(fabs(I_burst) > fabs(I_rest));   // usAHP
     // цикл Поста–Альберса насыщается: рост ~1.3× (не пропорционален f_Na)
     REQUIRE(fabs(I_burst) > 1.2f * fabs(I_rest));
@@ -55,10 +55,10 @@ TEST_CASE("NAK_PUMP_A3: K_Na=25 ниже активности α1 на поко�
 
 TEST_CASE("NAK_PUMP_A3: уабаин-ингибиция (state[5], IC50=20 нМ)", "[nak_pump_a3]") {
     Segment s = make_seg(30.0f, 3.0f);
-    double I0 = nak_pump_a3_current(&s.modifiers[0], &s, 0.1f);
+    double I0 = nak_pump_a3_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     Segment s2 = make_seg(30.0f, 3.0f);
-    s2.modifiers[0].state[5] = 20.0f;   // [уабаин] = IC50 → ток вдвое
-    double I_oua = nak_pump_a3_current(&s2.modifiers[0], &s2, 0.1f);
+    seg_modifier(&s2, 0).state[5] = 20.0f;   // [уабаин] = IC50 → ток вдвое
+    double I_oua = nak_pump_a3_current(&seg_modifier(&s2, 0), &s2, 0.1f, &g_soa);
     REQUIRE(fabs(I_oua) < fabs(I0));
     REQUIRE(fabs(I_oua) > 0.3f * fabs(I0));   // частичное, не нулевое блокирование
 }
@@ -66,7 +66,7 @@ TEST_CASE("NAK_PUMP_A3: уабаин-ингибиция (state[5], IC50=20 нМ)
 TEST_CASE("NAK_PUMP_A3: стехиометрия 3 Na : 2 K", "[nak_pump_a3]") {
     Segment s = make_seg(30.0f, 3.0f);
     float na0 = s.intra_ions[ION_NA], k0 = s.intra_ions[ION_K];
-    nak_pump_a3_current(&s.modifiers[0], &s, 1.0f);
+    nak_pump_a3_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     float dNa = na0 - s.intra_ions[ION_NA];   // Na вышел
     float dK  = s.intra_ions[ION_K] - k0;     // K вошёл
     REQUIRE(dNa > 0.0f);
@@ -77,6 +77,6 @@ TEST_CASE("NAK_PUMP_A3: стехиометрия 3 Na : 2 K", "[nak_pump_a3]") {
 TEST_CASE("NAK_PUMP_A3: ATP-зависимость (ATP=0 → ток 0)", "[nak_pump_a3]") {
     Segment s = make_seg(30.0f, 3.0f);
     s.ATP_level = 0.0f;
-    double I = nak_pump_a3_current(&s.modifiers[0], &s, 0.1f);
+    double I = nak_pump_a3_current(&seg_modifier(&s, 0), &s, 0.1f, &g_soa);
     REQUIRE(fabs(I) < 1e-9);   // без ATP фосфорилирование E1→E1P невозможно → ток 0
 }

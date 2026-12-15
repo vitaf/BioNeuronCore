@@ -24,8 +24,8 @@
 
 // Forward declaration из simulation_host.cpp
 extern "C" void core_run_tick_ctx(struct SessionContext* ctx,
-                                   Segment*, uint32_t, IntraConnection*, uint32_t,
-                                   Synapse*, uint32_t, uint8_t, uint64_t*, float,
+                                   Segment*, uint32_t*, uint32_t, IntraConnection*, uint32_t*, uint32_t,
+                                   Synapse*, uint32_t*, uint32_t, uint8_t, uint64_t*, float,
                                    CurrentStimulus*, uint32_t*, VoltageClamp*, uint32_t*,
                                    RampStimulus*, uint32_t*, IonInjection*, uint32_t*,
                                    LigandInjection*, uint32_t*);
@@ -70,7 +70,7 @@ static void printUsage(const char* prog) {
     printf("  --seed N                Random seed for reproducibility\n");
     printf("  --checkpoint-interval N Save checkpoint every N ticks (default 0 = off)\n");
     printf("  --resume-from PATH      Resume from a saved BION checkpoint\n");
-    printf("  --gpu-device N          Select GPU device index (0=first Intel, 0=first CUDA)\n");
+    printf("  --gpu-device N          Select GPU device index (acpp generic SSCP)\n");
 }
 
 // Применение параметров из JSON к загруженной сети.
@@ -141,13 +141,13 @@ static void apply_param_overrides(Segment* segments, uint32_t num_segments,
         // Применить параметр ко всем сегментам, имеющим модификатор этого типа
         for (uint32_t si = 0; si < num_segments; si++) {
             for (int mi = 0; mi < MAX_MODIFIERS_PER_SEGMENT; mi++) {
-                if (segments[si].modifiers[mi].type == type_id &&
-                    segments[si].modifiers[mi].type != 0) {
-                    float old_val = segments[si].modifiers[mi].state[0];
+                if (seg_modifier(&segments[si], mi).type == type_id &&
+                    seg_modifier(&segments[si], mi).type != 0) {
+                    float old_val = seg_modifier(&segments[si], mi).state[0];
                     if (old_val > 0.0f) {
-                        segments[si].modifiers[mi].state[0] = val;
+                        seg_modifier(&segments[si], mi).state[0] = val;
                     } else {
-                        segments[si].modifiers[mi].state[0] = val;
+                        seg_modifier(&segments[si], mi).state[0] = val;
                     }
                     break;
                 }
@@ -256,9 +256,9 @@ static int runBatchMode(const char* bion_path, uint32_t ticks, uint32_t task_id,
             exit(75);  // EX_TEMPFAIL — временная ошибка, можно перезапустить
         }
         core_run_tick_ctx(&ctx,
-                          ctx.segments, ctx.num_segments,
-                          ctx.connections, ctx.num_connections,
-                          ctx.synapses, ctx.num_synapses,
+                          ctx.segments, &ctx.num_segments, ctx.num_segments,
+                          ctx.connections, &ctx.num_connections, ctx.num_connections,
+                          ctx.synapses, &ctx.num_synapses, ctx.num_synapses,
                           0, &tick_counter, dt,
                           nullptr, nullptr, nullptr, nullptr,
                           nullptr, nullptr, nullptr, nullptr,

@@ -14,6 +14,7 @@
 #include <dlfcn.h>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -30,9 +31,9 @@ struct CudaBackend {
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
     bool load() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i = 0; i < 3; i++) { handle = dlopen(paths[i], RTLD_NOW); if (handle) break; }
         if (!handle) return false;
         create = (void*(*)())dlsym(handle, "gpu_backend_create");
@@ -59,16 +60,16 @@ static std::string make_diffusion_test_bion() {
     s0.position = {0, 50, 0}; s0.direction = {0, 1, 0};
     s0.intra_ions[0]=0.020f; s0.intra_ions[1]=0.140f; s0.intra_ions[2]=0.0001f; s0.intra_ions[3]=0.010f;
     s0.extra_ions[0]=0.140f; s0.extra_ions[1]=0.005f; s0.extra_ions[2]=0.0012f; s0.extra_ions[3]=0.130f;
-    s0.modifier_count = 2; s0.modifiers[0].type=0; s0.modifiers[0].density=1;
-    s0.modifiers[1].type=7; s0.modifiers[1].density=0.2f;
+    s0.modifier_count = 2; seg_modifier(&s0, 0).type=0; seg_modifier(&s0, 0).density=1;
+    seg_modifier(&s0, 1).type=7; seg_modifier(&s0, 1).density=0.2f;
 
     Segment s1 = {}; s1.id = 1; s1.neuron_id = 1; s1.segment_type = 0;
     s1.radius = 3; s1.length = 20; s1.V_m = -65;
     s1.position = {0, 60, 0}; s1.direction = {0, 1, 0};
     s1.intra_ions[0]=0.010f; s1.intra_ions[1]=0.140f; s1.intra_ions[2]=0.00005f; s1.intra_ions[3]=0.005f;
     s1.extra_ions[0]=0.140f; s1.extra_ions[1]=0.005f; s1.extra_ions[2]=0.0012f; s1.extra_ions[3]=0.130f;
-    s1.modifier_count = 2; s1.modifiers[0].type=0; s1.modifiers[0].density=1;
-    s1.modifiers[1].type=7; s1.modifiers[1].density=0.2f;
+    s1.modifier_count = 2; seg_modifier(&s1, 0).type=0; seg_modifier(&s1, 0).density=1;
+    seg_modifier(&s1, 1).type=7; seg_modifier(&s1, 1).density=0.2f;
 
     IntraConnection c = {}; c.segment_a = 0; c.segment_b = 1; c.is_intracellular = 1;
 
@@ -95,8 +96,8 @@ static std::string make_plasticity_test_bion() {
     s0.position = {0, 50, 0}; s0.direction = {0, 1, 0};
     s0.intra_ions[0]=0.015f; s0.intra_ions[1]=0.140f; s0.intra_ions[2]=0.001f; s0.intra_ions[3]=0.005f;
     s0.extra_ions[0]=0.140f; s0.extra_ions[1]=0.005f; s0.extra_ions[2]=0.0012f; s0.extra_ions[3]=0.130f;
-    s0.modifier_count = 2; s0.modifiers[0].type=0; s0.modifiers[0].density=1;
-    s0.modifiers[1].type=7; s0.modifiers[1].density=0.2f;
+    s0.modifier_count = 2; seg_modifier(&s0, 0).type=0; seg_modifier(&s0, 0).density=1;
+    seg_modifier(&s0, 1).type=7; seg_modifier(&s0, 1).density=0.2f;
 
     Segment s1 = {}; s1.id = 1; s1.neuron_id = 1; s1.segment_type = 0;
     s1.radius = 3; s1.length = 20; s1.V_m = -65;
@@ -105,12 +106,12 @@ static std::string make_plasticity_test_bion() {
     s1.extra_ions[0]=0.140f; s1.extra_ions[1]=0.005f; s1.extra_ions[2]=0.0012f; s1.extra_ions[3]=0.130f;
     // Add CaMKII modifier on post-segment for plasticity
     s1.modifier_count = 4;
-    s1.modifiers[0].type=0; s1.modifiers[0].density=1;
-    s1.modifiers[1].type=7; s1.modifiers[1].density=0.2f;
-    s1.modifiers[2].type=82; s1.modifiers[2].density=0.1f; // MOD_CAMKII
-    s1.modifiers[3].type=83; s1.modifiers[3].density=0.1f; // MOD_CALCINEURIN
-    s1.modifiers[2].state[0] = 0.5f; // initial CaMKII activity
-    s1.modifiers[3].state[0] = 0.1f; // initial Calcineurin activity
+    seg_modifier(&s1, 0).type=0; seg_modifier(&s1, 0).density=1;
+    seg_modifier(&s1, 1).type=7; seg_modifier(&s1, 1).density=0.2f;
+    seg_modifier(&s1, 2).type=82; seg_modifier(&s1, 2).density=0.1f; // MOD_CAMKII
+    seg_modifier(&s1, 3).type=83; seg_modifier(&s1, 3).density=0.1f; // MOD_CALCINEURIN
+    seg_modifier(&s1, 2).state[0] = 0.5f; // initial CaMKII activity
+    seg_modifier(&s1, 3).state[0] = 0.1f; // initial Calcineurin activity
 
     Synapse syn = {}; syn.id = 0; syn.pre_segment = 0; syn.post_segment = 1;
     syn.type = SYNAPSE_TYPE_CHEMICAL; syn.weight = 0.5f;

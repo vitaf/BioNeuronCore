@@ -5,6 +5,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "modifier_helpers.h"
 #include <cmath>
@@ -22,15 +23,15 @@ TEST_CASE("HH: Resting potential", "[biological]") {
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 2;
 
     float area = 2.0f * PI * seg.radius * seg.length;
 
     for (int t = 0; t < 1000; t++) {
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f);
-        float I_pump = biological_library[MOD_PUMP_NAK](&seg.modifiers[1], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+        float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_pump) / (1.0f * area) * 1.0f;
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;
@@ -55,8 +56,8 @@ TEST_CASE("HH: Action potential generation", "[biological]") {
     seg.length = 100.0f;
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 2;
 
     float area = 2.0f * PI * seg.radius * seg.length;
@@ -65,8 +66,8 @@ TEST_CASE("HH: Action potential generation", "[biological]") {
 
     for (int t = 0; t < 100; t++) {
         float I_stim = (t >= 5 && t <= 10) ? 200000.0f : 0.0f;
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f);
-        float I_pump = biological_library[MOD_PUMP_NAK](&seg.modifiers[1], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+        float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_pump + I_stim) / (1.0f * area) * 1.0f;
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;
@@ -92,15 +93,15 @@ TEST_CASE("HH: Pump prevents rundown", "[biological]") {
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
 
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-    seg.modifiers[1] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 1) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 2;
 
     float area = 2.0f * PI * seg.radius * seg.length;
 
     for (int t = 0; t < 1000; t++) {
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f);
-        float I_pump = biological_library[MOD_PUMP_NAK](&seg.modifiers[1], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+        float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&seg, 1), &seg, 1.0f, &g_soa);
         seg.V_m += (I_mod + I_pump) / (1.0f * area) * 1.0f;
         if (seg.V_m < -200.0f) seg.V_m = -200.0f;
         if (seg.V_m > 200.0f)  seg.V_m = 200.0f;
@@ -122,7 +123,7 @@ TEST_CASE("HH: Pump knockout leads to depolarization block", "[biological]") {
     seg.radius = 10.0f;
     seg.ATP_level = 1.0f;
 
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
     seg.modifier_count = 1; // БЕЗ насоса
 
     float area = 2.0f * PI * seg.radius * seg.length;
@@ -133,7 +134,7 @@ TEST_CASE("HH: Pump knockout leads to depolarization block", "[biological]") {
     // Покойная Na⁺-утечка — дело NALCN (не спайкового Na-канала, m-гейт в покое закрыт).
     for (int t = 0; t < 200; t++) {
         float I_stim = (t >= 5 && t <= 10) ? 200000.0f : 0.0f;
-        float I_mod = biological_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f);
+        float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
         float dV = (I_mod + I_stim) / (1.0f * area) * 1.0f;
         if (dV > 20.0f) dV = 20.0f;
         if (dV < -20.0f) dV = -20.0f;
@@ -160,8 +161,8 @@ TEST_CASE("Cable: Propagation delay", "[biological]") {
         segs[i].length = 100.0f;
         segs[i].radius = 5.0f;
         segs[i].ATP_level = 1.0f;
-        segs[i].modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
-        segs[i].modifiers[1] = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+        seg_modifier(&segs[i], 0) = {MOD_AXON_NAV12, {0,0,0}, 15.6f, {0.05f, 0.6f}, 2, 0, {0,0}};
+        seg_modifier(&segs[i], 1) = {MOD_PUMP_NAK, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
         segs[i].modifier_count = 2;
     }
 
@@ -177,8 +178,8 @@ TEST_CASE("Cable: Propagation delay", "[biological]") {
 
         for (int i = 0; i < N; i++) {
             segs[i].I_buffer = 0.0f;
-            float I_mod = biological_library[MOD_AXON_NAV12](&segs[i].modifiers[0], &segs[i], 1.0f);
-            float I_pump = biological_library[MOD_PUMP_NAK](&segs[i].modifiers[1], &segs[i], 1.0f);
+            float I_mod = biological_library[MOD_AXON_NAV12](&seg_modifier(&segs[i], 0), &segs[i], 1.0f, &g_soa);
+            float I_pump = biological_library[MOD_PUMP_NAK](&seg_modifier(&segs[i], 1), &segs[i], 1.0f, &g_soa);
             segs[i].I_buffer += I_mod + I_pump;
         }
         segs[0].I_buffer += I_stim;
@@ -216,7 +217,7 @@ TEST_CASE("Myelin: Reduced capacitance", "[biological]") {
     seg.V_m = -65.0f;
     seg.length = 100.0f;
     seg.radius = 10.0f;
-    seg.modifiers[0] = {MOD_MYELIN, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_MYELIN, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 1;
 
     float area = 2.0f * PI * seg.radius * seg.length;
@@ -224,7 +225,7 @@ TEST_CASE("Myelin: Reduced capacitance", "[biological]") {
 
     bool myelinated = false;
     for (int j = 0; j < seg.modifier_count; j++) {
-        if (seg.modifiers[j].type == MOD_MYELIN) myelinated = true;
+        if (seg_modifier(&seg, j).type == MOD_MYELIN) myelinated = true;
     }
     if (myelinated) C_m /= 100.0f;
 
@@ -246,10 +247,10 @@ TEST_CASE("Mode switch: Arbitrary override", "[arbitrary]") {
     set_arbitrary_modulator(MOD_AXON_NAV12, arbitrary_return_42);
 
     Segment seg = {};
-    seg.modifiers[0] = {MOD_AXON_NAV12, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_AXON_NAV12, {0,0,0}, 1.0f, {}, 0, 0, {0,0}};
     seg.modifier_count = 1;
 
-    float result = arbitrary_library[MOD_AXON_NAV12](&seg.modifiers[0], &seg, 1.0f);
+    float result = arbitrary_library[MOD_AXON_NAV12](&seg_modifier(&seg, 0), &seg, 1.0f);
     REQUIRE(result == 42.0f);
 }
 
@@ -273,17 +274,17 @@ TEST_CASE("Nav1.1: repetitive (fast recovery, no slow 500ms)", "[biological]") {
     seg.intra_ions[ION_K]  = 140.0f; seg.extra_ions[ION_K]  = 4.0f;
     seg.intra_ions[ION_CL] = 10.0f;  seg.extra_ions[ION_CL] = 120.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_NAV11, {0,0,0}, 50.0f, {0.0f, 0.9f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_NAV11, {0,0,0}, 50.0f, {0.0f, 0.9f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
     // Инактивация при деполяризации, затем быстрый recovery за ~7 мс (не 500 мс)
-    seg.modifiers[0].state[0] = 0.0f;
-    seg.modifiers[0].state[1] = 0.0f;  // полностью инактивирован
+    seg_modifier(&seg, 0).state[0] = 0.0f;
+    seg_modifier(&seg, 0).state[1] = 0.0f;  // полностью инактивирован
     seg.V_m = -80.0f;  // гиперполяризация → recovery
     for (int t = 0; t < 100; t++) {  // 100 мс (dt=1мс)
-        biological_library[MOD_NAV11](&seg.modifiers[0], &seg, 1.0f);
+        biological_library[MOD_NAV11](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     }
-    REQUIRE(seg.modifiers[0].state[1] > 0.9f);  // h восстановился быстро (<100 мс)
+    REQUIRE(seg_modifier(&seg, 0).state[1] > 0.9f);  // h восстановился быстро (<100 мс)
 }
 
 TEST_CASE("Cav3.1: gating (act -45, inact -77) + Ni2+ inhibition", "[biological]") {
@@ -296,12 +297,12 @@ TEST_CASE("Cav3.1: gating (act -45, inact -77) + Ni2+ inhibition", "[biological]
     seg.V_m = -45.0f;
     seg.intra_ions[ION_CA] = 0.0001f;  seg.extra_ions[ION_CA] = 1.2f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_CAV31, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_CAV31, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_CAV31](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 250.0f;  // Ni²⁺ = IC50 → блок 50%
-    double I_ni = biological_library[MOD_CAV31](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_CAV31](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 250.0f;  // Ni²⁺ = IC50 → блок 50%
+    double I_ni = biological_library[MOD_CAV31](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_ni) < fabsf((float)I0) * 0.7f);
 }
 
@@ -315,12 +316,12 @@ TEST_CASE("Cav3.2: gating (act -46, inact -72) + Ni2+ inhibition", "[biological]
     seg.V_m = -46.0f;
     seg.intra_ions[ION_CA] = 0.0001f;  seg.extra_ions[ION_CA] = 1.2f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_CAV32, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_CAV32, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_CAV32](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 13.0f;  // Ni²⁺ = IC50 (13 µM — самая Ni-чувствительная) → блок 50%
-    double I_ni = biological_library[MOD_CAV32](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_CAV32](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 13.0f;  // Ni²⁺ = IC50 (13 µM — самая Ni-чувствительная) → блок 50%
+    double I_ni = biological_library[MOD_CAV32](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_ni) < fabsf((float)I0) * 0.7f);
 }
 
@@ -333,12 +334,12 @@ TEST_CASE("Kv4.3: gating (act -31.7, inact -47.4) + 4-AP inhibition", "[biologic
     seg.V_m = -31.7f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV43, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV43, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV43](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 488.0f;  // 4-AP = IC50 → блок 50%
-    double I_ap = biological_library[MOD_KV43](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV43](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 488.0f;  // 4-AP = IC50 → блок 50%
+    double I_ap = biological_library[MOD_KV43](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_ap) < fabsf((float)I0) * 0.7f);
 }
 
@@ -350,12 +351,12 @@ TEST_CASE("Kv3.2: gating (act +10) + TEA inhibition", "[biological]") {
     seg.V_m = 10.0f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV32, {0,0,0}, 10.0f, {0.5f, 0.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV32, {0,0,0}, 10.0f, {0.5f, 0.0f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV32](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 63.0f;  // TEA = IC50 → блок 50%
-    double I_tea = biological_library[MOD_KV32](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV32](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 63.0f;  // TEA = IC50 → блок 50%
+    double I_tea = biological_library[MOD_KV32](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_tea) < fabsf((float)I0) * 0.7f);
 }
 
@@ -368,12 +369,12 @@ TEST_CASE("Kv3.3: gating (act +1.5, inact -27.9) + TEA inhibition", "[biological
     seg.V_m = 1.5f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV33, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV33, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV33](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 67.5f;  // TEA = IC50 → блок 50%
-    double I_tea = biological_library[MOD_KV33](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV33](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 67.5f;  // TEA = IC50 → блок 50%
+    double I_tea = biological_library[MOD_KV33](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_tea) < fabsf((float)I0) * 0.7f);
 }
 
@@ -386,12 +387,12 @@ TEST_CASE("Kv2.2: gating (act +13.2, inact -16.6) + TEA inhibition", "[biologica
     seg.V_m = 13.2f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV22, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV22, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV22](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 2.6f;  // TEA = IC50 (мМ) → блок 50%
-    double I_tea = biological_library[MOD_KV22](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV22](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 2.6f;  // TEA = IC50 (мМ) → блок 50%
+    double I_tea = biological_library[MOD_KV22](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_tea) < fabsf((float)I0) * 0.7f);
 }
 
@@ -404,12 +405,12 @@ TEST_CASE("Kv1.4: gating (act -21.7, inact -51.8) + 4-AP inhibition", "[biologic
     seg.V_m = -21.7f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV14, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV14, {0,0,0}, 10.0f, {0.5f, 0.5f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV14](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 13.0f;  // 4-AP = IC50 → блок 50%
-    double I_ap = biological_library[MOD_KV14](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV14](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 13.0f;  // 4-AP = IC50 → блок 50%
+    double I_ap = biological_library[MOD_KV14](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_ap) < fabsf((float)I0) * 0.7f);
 }
 
@@ -421,12 +422,12 @@ TEST_CASE("Kv1.6: gating (act -8.1) + TEA inhibition", "[biological]") {
     seg.V_m = -8.1f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KV16, {0,0,0}, 10.0f, {0.5f, 0.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KV16, {0,0,0}, 10.0f, {0.5f, 0.0f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KV16](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[3] = 1.7f;  // TEA = IC50 (мМ) → блок 50%
-    double I_tea = biological_library[MOD_KV16](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KV16](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[3] = 1.7f;  // TEA = IC50 (мМ) → блок 50%
+    double I_tea = biological_library[MOD_KV16](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_tea) < fabsf((float)I0) * 0.7f);
 }
 
@@ -436,12 +437,12 @@ TEST_CASE("Kir2.2: Ba2+ inhibition (constitutive inward rectifier)", "[biologica
     seg.V_m = -70.0f;
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KIR22, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KIR22, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_KIR22](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[4] = 2.8f;  // Ba²⁺ = IC50 → блок 50%
-    double I_ba = biological_library[MOD_KIR22](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_KIR22](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[4] = 2.8f;  // Ba²⁺ = IC50 → блок 50%
+    double I_ba = biological_library[MOD_KIR22](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_ba) < fabsf((float)I0) * 0.7f);
 }
 
@@ -452,14 +453,14 @@ TEST_CASE("KCa3.1: Ca2+ activation + TRAM-34 inhibition", "[biological]") {
     seg.intra_ions[ION_K] = 140.0f;  seg.extra_ions[ION_K] = 5.0f;
     seg.intra_ions[ION_CA] = 0.001f;  // 1 µM Ca²⁺ (>> EC50 188 нМ)
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_KCA31, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_KCA31, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
     // Прогрев до steady-state open_prob (τ_open=5 мс)
-    for (int t = 0; t < 50; t++) biological_library[MOD_KCA31](&seg.modifiers[0], &seg, 1.0f);
-    double I0 = biological_library[MOD_KCA31](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[6] = 20.0f;  // TRAM-34 = IC50 (нМ) → блок 50%
-    double I_tram = biological_library[MOD_KCA31](&seg.modifiers[0], &seg, 1.0f);
+    for (int t = 0; t < 50; t++) biological_library[MOD_KCA31](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    double I0 = biological_library[MOD_KCA31](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[6] = 20.0f;  // TRAM-34 = IC50 (нМ) → блок 50%
+    double I_tram = biological_library[MOD_KCA31](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_tram) < fabsf((float)I0) * 0.7f);
 }
 
@@ -470,12 +471,12 @@ TEST_CASE("TRPC3: DAG activation + Pyr3 inhibition", "[biological]") {
     seg.intra_ions[ION_NA] = 15.0f;  seg.extra_ions[ION_NA] = 140.0f;
     seg.intra_ions[ION_CA] = 0.0001f; seg.extra_ions[ION_CA] = 1.2f;
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_TRPC3, {0,0,0}, 10.0f, {0,0,0,0,1.0f}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_TRPC3, {0,0,0}, 10.0f, {0,0,0,0,1.0f}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_TRPC3](&seg.modifiers[0], &seg, 1.0f);
-    seg.modifiers[0].state[5] = 0.7f;  // Pyr3 = IC50 (µM) → блок 50%
-    double I_pyr = biological_library[MOD_TRPC3](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_TRPC3](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    seg_modifier(&seg, 0).state[5] = 0.7f;  // Pyr3 = IC50 (µM) → блок 50%
+    double I_pyr = biological_library[MOD_TRPC3](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_pyr) < fabsf((float)I0) * 0.7f);
 }
 
@@ -487,11 +488,11 @@ TEST_CASE("TRPM7: Mg2+ inhibition", "[biological]") {
     seg.intra_ions[ION_CA] = 0.0001f; seg.extra_ions[ION_CA] = 1.2f;
     seg.intra_ions[ION_MG] = 0.0f;  // без Mg²⁺ → Po=1
     seg.length = 100.0f; seg.radius = 10.0f; seg.ATP_level = 1.0f;
-    seg.modifiers[0] = {MOD_TRPM7, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
+    seg_modifier(&seg, 0) = {MOD_TRPM7, {0,0,0}, 10.0f, {0,0}, 2, 0, {0,0}};
     seg.modifier_count = 1;
 
-    double I0 = biological_library[MOD_TRPM7](&seg.modifiers[0], &seg, 1.0f);
+    double I0 = biological_library[MOD_TRPM7](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     seg.intra_ions[ION_MG] = 0.7f;  // Mg²⁺ = IC50 (мМ) → Po=0.5
-    double I_mg = biological_library[MOD_TRPM7](&seg.modifiers[0], &seg, 1.0f);
+    double I_mg = biological_library[MOD_TRPM7](&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf((float)I_mg) < fabsf((float)I0) * 0.7f);
 }

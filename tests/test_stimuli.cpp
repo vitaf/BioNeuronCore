@@ -7,6 +7,8 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "nt_registry.h"
+#include "modifier_helpers.h"
 #include <cstring>
 #include <cmath>
 
@@ -21,6 +23,7 @@ extern "C" void core_run_tick(Segment* segments, uint32_t num_segments,
                    LigandInjection* lig_inj, uint32_t* lig_inj_count, MechanoStimulus* mechano, uint32_t* mechano_count);
 
 static Segment make_bare_seg() {
+    nt_registry_init();  // g_nt_count + чистый fallback между тестами
     Segment s;
     memset(&s, 0, sizeof(s));
     s.id = 1;
@@ -229,13 +232,13 @@ TEST_CASE("Stimuli: ligand injection extracellular", "[stimuli]") {
     uint32_t linj_cnt = 1;
     uint64_t tick = 0;
 
-    float da_before = seg.neurotransmitter[NT_DOPAMINE];
+    float da_before = seg_neuro_nt(&seg, NT_DOPAMINE);
 
     core_run_tick(&seg, 1, nullptr, 0, nullptr, 0, 0, &tick, 0.1f,
                   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
                   nullptr, nullptr, &linj, &linj_cnt, nullptr, nullptr);
 
-    CHECK(seg.neurotransmitter[NT_DOPAMINE] == Approx(da_before + 0.5f));
+    CHECK(seg_neuro_nt(&seg, NT_DOPAMINE) == Approx(da_before + 0.5f));
 }
 
 TEST_CASE("Stimuli: ligand injection cleared after one tick", "[stimuli]") {
@@ -267,7 +270,7 @@ TEST_CASE("Stimuli: multiple stimulus types in same tick", "[stimuli]") {
 
     float v_before = seg.V_m;
     float ca_before = seg.intra_ions[ION_CA];
-    float glu_before = seg.neurotransmitter[NT_GLUTAMATE];
+    float glu_before = seg_neuro_nt(&seg, NT_GLUTAMATE);
 
     core_run_tick(&seg, 1, nullptr, 0, nullptr, 0, 0, &tick, 0.1f,
                   &stim, &stim_cnt, nullptr, nullptr, nullptr, nullptr,
@@ -275,7 +278,7 @@ TEST_CASE("Stimuli: multiple stimulus types in same tick", "[stimuli]") {
 
     CHECK(seg.V_m > v_before);
     CHECK(seg.intra_ions[ION_CA] == Approx(ca_before + 1.0f));
-    CHECK(seg.neurotransmitter[NT_GLUTAMATE] == Approx(glu_before + 0.2f));
+    CHECK(seg_neuro_nt(&seg, NT_GLUTAMATE) == Approx(glu_before + 0.2f));
     CHECK(inj_cnt == 0);
     CHECK(linj_cnt == 0);
 }
@@ -289,13 +292,13 @@ TEST_CASE("Stimuli: ligand injection intracellular", "[stimuli]") {
     uint32_t linj_cnt = 1;
     uint64_t tick = 0;
 
-    float da_before = seg.intra_nt[NT_DOPAMINE];
+    float da_before = seg_intra_nt(&seg, NT_DOPAMINE);
 
     core_run_tick(&seg, 1, nullptr, 0, nullptr, 0, 0, &tick, 0.1f,
                   nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
                   nullptr, nullptr, &linj, &linj_cnt, nullptr, nullptr);
 
-    CHECK(seg.intra_nt[NT_DOPAMINE] == Approx(da_before + 0.5f));
-    CHECK(seg.neurotransmitter[NT_DOPAMINE] == Approx(0.0f));
+    CHECK(seg_intra_nt(&seg, NT_DOPAMINE) == Approx(da_before + 0.5f));
+    CHECK(seg_neuro_nt(&seg, NT_DOPAMINE) == Approx(0.0f));
     CHECK(linj_cnt == 0);
 }

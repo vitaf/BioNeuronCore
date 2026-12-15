@@ -8,6 +8,7 @@
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "consolidation.h"
 #include "bion_format.h"
 #include <cstring>
@@ -15,12 +16,12 @@
 #include <chrono>
 
 // Forward-объявления функций модификаторов из hh_biological.cpp
-extern double mapk_erk_current(Modifier* m, Segment* s, float dt);
-extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt);
-extern double mtorc1_current(Modifier* m, Segment* s, float dt);
-extern double protein_synth_current(Modifier* m, Segment* s, float dt);
-extern double cofilin_current(Modifier* m, Segment* s, float dt);
-extern double mmp9_current(Modifier* m, Segment* s, float dt);
+extern double mapk_erk_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double ikk_nfkb_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mtorc1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double protein_synth_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double cofilin_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
+extern double mmp9_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 // ═══════════════════════════════════════════════════════════════════
 // Хелпер: создание тестовой сети
@@ -58,8 +59,8 @@ struct TestNet {
             segs[i].length = 10.0f;
             segs[i].V_m = -65.0f;
             if (i == 0 || i == 2) {
-                segs[i].modifiers[0].type = MOD_PROTEIN_SYNTH;
-                segs[i].modifiers[0].state[0] = 1.0f;
+                seg_modifier(&segs[i], 0).type = MOD_PROTEIN_SYNTH;
+                seg_modifier(&segs[i], 0).state[0] = 1.0f;
                 segs[i].modifier_count = 1;
             }
         }
@@ -76,6 +77,8 @@ struct TestNet {
         nuclei[1].neuron_id = 2; nuclei[1].enabled = 1; nuclei[1].consolidation_mode = 3;
         nuclei[1].consolidation_interval_ticks = 100; nuclei[1].amino_acid_level = 0.5f;
         nuclei[1].protein_synthesis_rate = 0.01f;
+        gene_pool_init(&nuclei[0]);
+        gene_pool_init(&nuclei[1]);
     }
 };
 
@@ -86,7 +89,7 @@ struct TestNet {
 TEST_CASE("MAPK_ERK returns finite current at rest", "[consolidation][modifier]") {
     TestNet net; net.init();
     Modifier m = {MOD_MAPK_ERK, {}, 1.0f, {1.0f, 0.1f, 0.2f, 0.01f, 0.02f}, 5, 0, {}};
-    float I = mapk_erk_current(&m, &net.segs[0], 0.1f);
+    float I = mapk_erk_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
     REQUIRE_FALSE(std::isinf(I));
 }
@@ -96,7 +99,7 @@ TEST_CASE("MAPK_ERK activated by Ca2+ produces pERK", "[consolidation][modifier]
     // Высокий Ca²⁺ → активация MAPK
     net.segs[0].intra_ions[ION_CA] = 1.0f;
     Modifier m = {MOD_MAPK_ERK, {}, 1.0f, {1.0f, 0.1f, 0.2f}, 3, 0, {}};
-    float I = mapk_erk_current(&m, &net.segs[0], 0.1f);
+    float I = mapk_erk_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE(I == 0.0f);  // MAPK_ERK — сигнальный, не ионный ток (возвращает 0)
     // pERK должен расти в state[0] при высоком Ca²⁺
     CHECK(m.state[0] >= 0.0f);
@@ -106,35 +109,35 @@ TEST_CASE("IKK_NFKB returns finite current", "[consolidation][modifier]") {
     TestNet net; net.init();
     net.segs[0].intra_ions[ION_CA] = 0.5f;
     Modifier m = {MOD_IKK_NFKB, {}, 1.0f, {0.0f, 1.0f, 0.1f}, 3, 0, {}};
-    float I = ikk_nfkb_current(&m, &net.segs[0], 0.1f);
+    float I = ikk_nfkb_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
 }
 
 TEST_CASE("MTORC1 returns finite current", "[consolidation][modifier]") {
     TestNet net; net.init();
     Modifier m = {MOD_MTORC1, {}, 1.0f, {0.5f, 1.0f, 1.0f, 0.5f}, 4, 0, {}};
-    float I = mtorc1_current(&m, &net.segs[0], 0.1f);
+    float I = mtorc1_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
 }
 
 TEST_CASE("PROTEIN_SYNTH returns finite current", "[consolidation][modifier]") {
     TestNet net; net.init();
     Modifier m = {MOD_PROTEIN_SYNTH, {}, 1.0f, {1.0f, 0.5f, 1.0f}, 3, 0, {}};
-    float I = protein_synth_current(&m, &net.segs[0], 0.1f);
+    float I = protein_synth_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
 }
 
 TEST_CASE("COFILIN returns finite current", "[consolidation][modifier]") {
     TestNet net; net.init();
     Modifier m = {MOD_COFILIN, {}, 1.0f, {0.5f, 0.3f, 1.0f}, 3, 0, {}};
-    float I = cofilin_current(&m, &net.segs[0], 0.1f);
+    float I = cofilin_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
 }
 
 TEST_CASE("MMP9 returns finite current", "[consolidation][modifier]") {
     TestNet net; net.init();
     Modifier m = {MOD_MMP9, {}, 1.0f, {0.5f, 0.5f, 0.3f}, 3, 0, {}};
-    float I = mmp9_current(&m, &net.segs[0], 0.1f);
+    float I = mmp9_current(&m, &net.segs[0], 0.1f, &g_soa);
     REQUIRE_FALSE(std::isnan(I));
 }
 
@@ -149,7 +152,8 @@ TEST_CASE("ConsolidationThread start/stop without crash", "[consolidation][threa
     REQUIRE_FALSE(ct.isRunning());
 
     ct.setGlobalInterval(100);
-    ct.start(net.segs, net.num_segs, net.syns, &net.num_syns, net.max_syns,
+    ct.start(net.segs, &net.num_segs, 4, net.conns, &net.num_conns, 2,
+             net.syns, &net.num_syns, net.max_syns,
              net.neurons, 2, net.nuclei, 2, &net.tick);
 
     // Даём потоку время запуститься
@@ -166,7 +170,8 @@ TEST_CASE("ConsolidationThread interval=0 allows start but no work", "[consolida
     ct.setGlobalInterval(0);
     REQUIRE(ct.getGlobalInterval() == 0);
 
-    ct.start(net.segs, net.num_segs, net.syns, &net.num_syns, net.max_syns,
+    ct.start(net.segs, &net.num_segs, 4, net.conns, &net.num_conns, 2,
+             net.syns, &net.num_syns, net.max_syns,
              net.neurons, 2, net.nuclei, 2, &net.tick);
 
     // Поток может запуститься, но с interval=0 цикл консолидации не выполняется.
@@ -175,7 +180,7 @@ TEST_CASE("ConsolidationThread interval=0 allows start but no work", "[consolida
     ct.stop();
     REQUIRE_FALSE(ct.isRunning());
     // Гены не должны были измениться (нет циклов консолидации)
-    CHECK(net.nuclei[0].gene_activity[GENE_CFOS] == 0.0f);
+    CHECK(GENE_ACT(&net.nuclei[0], GENE_CFOS) == 0.0f);
 }
 
 TEST_CASE("applyPendingEvents with empty queue", "[consolidation][thread]") {
@@ -184,19 +189,20 @@ TEST_CASE("applyPendingEvents with empty queue", "[consolidation][thread]") {
     ConsolidationThread ct;
     REQUIRE(ct.getPendingEventCount() == 0);
 
-    uint32_t applied = ct.applyPendingEvents(net.segs, net.num_segs,
-                                               net.syns, &net.num_syns,
-                                               net.max_syns);
+    uint32_t applied = ct.applyPendingEvents(net.segs, &net.num_segs, 4,
+                                               net.conns, &net.num_conns, 2,
+                                               net.syns, &net.num_syns, net.max_syns);
     CHECK(applied == 0);
 }
 
 TEST_CASE("NucleusSnapshot reflects actual state", "[consolidation][thread]") {
     TestNet net; net.init();
     net.nuclei[0].pcreb_level = 0.75f;
-    net.nuclei[0].gene_activity[GENE_CFOS] = 0.5f;
+    GENE_ACT(&net.nuclei[0], GENE_CFOS) = 0.5f;
 
     ConsolidationThread ct;
-    ct.start(net.segs, net.num_segs, net.syns, &net.num_syns, net.max_syns,
+    ct.start(net.segs, &net.num_segs, 4, net.conns, &net.num_conns, 2,
+             net.syns, &net.num_syns, net.max_syns,
              net.neurons, 2, net.nuclei, 2, &net.tick);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -218,7 +224,8 @@ TEST_CASE("Gene activity stays within [0,1] after thread cycles", "[consolidatio
 
     ConsolidationThread ct;
     ct.setGlobalInterval(100);
-    ct.start(net.segs, net.num_segs, net.syns, &net.num_syns, net.max_syns,
+    ct.start(net.segs, &net.num_segs, 4, net.conns, &net.num_conns, 2,
+             net.syns, &net.num_syns, net.max_syns,
              net.neurons, 2, net.nuclei, 2, &net.tick);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -226,9 +233,9 @@ TEST_CASE("Gene activity stays within [0,1] after thread cycles", "[consolidatio
 
     // Все гены должны оставаться в [0, 1] даже после фоновых циклов
     for (int n = 0; n < 2; n++) {
-        for (int g = 0; g < GENE_COUNT; g++) {
-            CHECK(net.nuclei[n].gene_activity[g] >= 0.0f);
-            CHECK(net.nuclei[n].gene_activity[g] <= 1.0f);
+        for (uint16_t i = 0; i < net.nuclei[n].gene_count; i++) {
+            CHECK(nuc_gene(&net.nuclei[n], i).activity >= 0.0f);
+            CHECK(nuc_gene(&net.nuclei[n], i).activity <= 1.0f);
         }
     }
 }

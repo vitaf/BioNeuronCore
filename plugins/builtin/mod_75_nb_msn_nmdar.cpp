@@ -17,8 +17,8 @@ static double nb_msn_nmdar_impl(Modifier* m, Segment* s, float dt) {
     // (mod_scale = M_NMDA1 из D1-модулятора на сегменте). Читает neurotransmitter[NT_GLUTAMATE].
     float M_NMDA1 = 1.0f;
     for (uint8_t j = 0; j < s->modifier_count; j++) {
-        if (s->modifiers[j].type == MOD_NB_D1_MODULATOR) {
-            M_NMDA1 = s->modifiers[j].state[1];
+        if (seg_modifier(s, j).type == MOD_NB_D1_MODULATOR) {
+            M_NMDA1 = seg_modifier(s, j).state[1];
             if (M_NMDA1 < 0.0f) M_NMDA1 = 0.0f;
             break;
         }

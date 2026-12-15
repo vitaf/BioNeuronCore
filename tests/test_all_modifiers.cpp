@@ -6,11 +6,12 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 #include "types.h"
+#include "modifier_helpers.h"
 #include "kernel_dispatch.h"
 #include <cstring>
 #include <cmath>
 
-extern ModifierFunc biological_library[MOD_TYPE_COUNT];
+extern ModifierFuncCtx biological_library[MOD_TYPE_COUNT];
 extern ReleaseModulatorFunc biological_modulators[MOD_TYPE_COUNT];
 extern void init_biological_library();
 
@@ -28,7 +29,7 @@ static Segment make_seg() {
     s.extra_ions[ION_MG] = 1.0f;
     s.ATP_level = 3.0f;
     s.temperature = 37.0f;
-    for (int i = 0; i < NT_COUNT; i++) s.neurotransmitter[i] = 0.1f;
+    for (int i = 0; i < NT_COUNT; i++) seg_neuro_nt(&s, i) = 0.1f;
     return s;
 }
 
@@ -42,7 +43,7 @@ static void expect_valid(int type_id, Segment* s) {
     m.state[0] = 0.1f;
     m.state[1] = 0.1f;
 
-    float I = fn(&m, s, 0.1f);
+    float I = fn(&m, s, 0.1f, &g_soa);
     CHECK_FALSE(std::isnan(I));
     CHECK_FALSE(std::isinf(I));
 }

@@ -66,13 +66,17 @@ extern "C" int biocore_plugin_init() {
 
 extern "C" const char* biocore_plugin_desc() {
     return "{"
-        "\"id\": 123,"
         "\"name\": \"Kv Delayed Rectifier\","
-        "\"full_name\": \"Kv1.1 (KCNA1) Delayed Rectifier K+ Channel\","
-        "\"category\": \"Ion channels / K+ channels\","
-        "\"description\": \"Fast voltage-gated K+ channel without inactivation. Primary spike repolarization mechanism. Kv1.1 (KCNA1): V1/2=-30mV, k=6mV, tau=2ms, gamma=12pS. GHK K+ flux (single-molecule P_single x flux x N x m) with ion tracking.\","
-        "\"electrogenic\": true,"
-        "\"ions\": [\"K+\"],"
-        "\"state_vars\": [\"m\", \"V_half\", \"k\", \"g_max\", \"tau\"]"
-        "}";
+        "\"version\": \"1.0\","
+        "\"author\": \"MindCopy\","
+        "\"modifiers\": ["
+            "{"
+                "\"id\": 123,"
+                "\"name\": \"Kv Delayed Rectifier\","
+                "\"category\": \"Ion channels / K+ channels\","
+                "\"description\": \"Fast voltage-gated K+ channel without inactivation. Primary spike repolarization mechanism. Kv1.1 (KCNA1): V1/2=-30mV, k=6mV, tau=2ms, gamma=12pS. GHK K+ flux (single-molecule P_single x flux x N x m) with ion tracking.\","
+                "\"release\": false"
+            "}"
+        "]"
+    "}";
 }

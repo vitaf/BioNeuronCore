@@ -10,7 +10,7 @@
 #include <cmath>
 #include "modifier_helpers.h"
 
-extern double nkcc1_current(Modifier* m, Segment* s, float dt);
+extern double nkcc1_current(Modifier* m, Segment* s, float dt, const SoAStorage* st);
 
 static Segment make_seg(float Cl_i, float K_o) {
     Segment s = {};
@@ -21,15 +21,15 @@ static Segment make_seg(float Cl_i, float K_o) {
     s.intra_ions[ION_CA] = 0.0001f; s.extra_ions[ION_CA] = 2.0f;
     s.ATP_level = 1.0f;
     s.radius = 5.0f; s.length = 10.0f; s.segment_type = 1;   // сома
-    s.modifiers[0].type = MOD_NKCC1;
-    s.modifiers[0].density = 0.8f;
+    seg_modifier(&s, 0).type = MOD_NKCC1;
+    seg_modifier(&s, 0).density = 0.8f;
     s.modifier_count = 1;
     return s;
 }
 
 TEST_CASE("NKCC1: электронейтральность — return 0", "[nkcc1]") {
     Segment s = make_seg(25.0f, 4.0f);
-    float I = nkcc1_current(&s.modifiers[0], &s, 1.0f);
+    float I = nkcc1_current(&seg_modifier(&s, 0), &s, 1.0f, &g_soa);
     REQUIRE(I == 0.0f);
 }
 
@@ -39,7 +39,7 @@ TEST_CASE("NKCC1: транспорт 1 Na⁺ : 1 K⁺ : 2 Cl⁻ внутрь", "
     float K_i0  = s.intra_ions[ION_K];
     float Cl_i0 = s.intra_ions[ION_CL];
 
-    nkcc1_current(&s.modifiers[0], &s, 100.0f);
+    nkcc1_current(&seg_modifier(&s, 0), &s, 100.0f, &g_soa);
 
     float dNa_i = s.intra_ions[ION_NA] - Na_i0;   // > 0 (Na внутрь)
     float dK_i  = s.intra_ions[ION_K]  - K_i0;    // > 0
@@ -59,8 +59,8 @@ TEST_CASE("NKCC1: K_m(Cl⁻_i)=50мМ — ниже сродство чем KCC2"
     float Cl0_lo = s_lo.intra_ions[ION_CL];
     float Cl0_hi = s_hi.intra_ions[ION_CL];
 
-    nkcc1_current(&s_lo.modifiers[0], &s_lo, 100.0f);
-    nkcc1_current(&s_hi.modifiers[0], &s_hi, 100.0f);
+    nkcc1_current(&seg_modifier(&s_lo, 0), &s_lo, 100.0f, &g_soa);
+    nkcc1_current(&seg_modifier(&s_hi, 0), &s_hi, 100.0f, &g_soa);
 
     float d_lo = s_lo.intra_ions[ION_CL] - Cl0_lo;
     float d_hi = s_hi.intra_ions[ION_CL] - Cl0_hi;
@@ -74,8 +74,8 @@ TEST_CASE("NKCC1: транс-ингибирование внешним K⁺", "[
     float Cl0_low = s_lowKo.intra_ions[ION_CL];
     float Cl0_hi  = s_hiKo.intra_ions[ION_CL];
 
-    nkcc1_current(&s_lowKo.modifiers[0], &s_lowKo, 100.0f);
-    nkcc1_current(&s_hiKo.modifiers[0],  &s_hiKo,  100.0f);
+    nkcc1_current(&seg_modifier(&s_lowKo, 0), &s_lowKo, 100.0f, &g_soa);
+    nkcc1_current(&seg_modifier(&s_hiKo, 0),  &s_hiKo,  100.0f, &g_soa);
 
     float d_low = s_lowKo.intra_ions[ION_CL] - Cl0_low;
     float d_hi  = s_hiKo.intra_ions[ION_CL]  - Cl0_hi;

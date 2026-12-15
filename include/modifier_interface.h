@@ -7,6 +7,8 @@
 
 // Сигнатура функции модификатора: возвращает ток (положительный = деполяризация)
 typedef double (*ModifierFunc)(Modifier* mod, Segment* seg, float dt);
+// Device-контекстная сигнатура (builtin-модификаторы получают SoAStorage* для GPU).
+typedef double (*ModifierFuncCtx)(Modifier* mod, Segment* seg, float dt, const SoAStorage* st);
 
 // Сигнатура пресинаптического модулятора: модифицирует cleft_neurotransmitter
 typedef float (*ReleaseModulatorFunc)(Modifier* mod, float* cleft_nt, float dt);
@@ -23,13 +25,13 @@ extern ReleaseModulatorFunc modulator_release_table[MOD_TABLE_SIZE];
 
 // ── Встроенные библиотеки (скомпилированы в ядро для GPU/SYCL) ─────────
 // Используются GPU-путём через switch-диспетчер
-extern ModifierFunc biological_library[MOD_TYPE_COUNT];
+extern ModifierFuncCtx biological_library[MOD_TYPE_COUNT];
 extern ModifierFunc arbitrary_library[MOD_TYPE_COUNT];
 extern ReleaseModulatorFunc biological_modulators[MOD_TYPE_COUNT];
 extern ReleaseModulatorFunc arbitrary_modulators[MOD_TYPE_COUNT];
 
 // Активные библиотеки (переключаются BIO/ARB)
-extern ModifierFunc* active_library;
+extern ModifierFuncCtx* active_library;
 extern ReleaseModulatorFunc* active_modulators;
 
 // ── Регистрация функций (вызывается плагинами при biocore_plugin_init) ─

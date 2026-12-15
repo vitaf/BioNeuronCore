@@ -22,7 +22,8 @@ static double nav16_current_impl(Modifier* m, Segment* s, float dt) {
 
     // m³h гейтинг (PNAS 2018 HH), экспоненциальный Эйлер
     double m_val = nav16_m_inf(V) + (m->state[0] - nav16_m_inf(V)) * expf(-dt / nav16_m_tau(V));
-    double h_val = nav16_h_inf(V) + (m->state[1] - nav16_h_inf(V)) * expf(-dt / nav16_h_tau(V));
+    float vhalf_h = segment_has_beta4(s) ? (NAV16_VHALF_H_BASE - NAV16_B4_VHALF_SHIFT_MV) : NAV16_VHALF_H_BASE;
+    double h_val = nav16_h_inf(V, vhalf_h) + (m->state[1] - nav16_h_inf(V, vhalf_h)) * expf(-dt / nav16_h_tau(V));
     if (m_val < 0.0f) m_val = 0.0f; if (m_val > 1.0f) m_val = 1.0f;
     if (h_val < 0.0f) h_val = 0.0f; if (h_val > 1.0f) h_val = 1.0f;
     m->state[0] = m_val;
@@ -38,9 +39,13 @@ static double nav16_current_impl(Modifier* m, Segment* s, float dt) {
     open_prob *= (1.0f - PKA_PKC_INHIBIT_NAV16 * (pkc + pka) * 0.5f);
     if (open_prob < 0.0f) open_prob = 0.0f;
 
+    // p38 MAPK → Ser553 → Nedd4-2 → эндоцитоз: снижение ПЛОТНОСТИ (не open_prob)
+    float p38 = segment_p38_act(s);
+    float density_scale = 1.0f / (1.0f + NAV16_P38_K * p38);
+
     double P_single = ghk_single_channel_P(NAV16_GAMMA_PS, 1.0f, GHK_CBAR_NA_MM);
     double flux = ghk_monovalent(V, s->intra_ions[ION_NA], s->extra_ions[ION_NA]);
-    double I_A = P_single * flux * (m->density * area) * open_prob;
+    double I_A = P_single * flux * (m->density * density_scale * area) * open_prob;
     float I_Na = (float)(I_A * A_TO_PA);
 
     float vol = segment_volume(s);

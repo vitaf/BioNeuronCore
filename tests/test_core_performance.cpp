@@ -13,6 +13,7 @@
 #include <chrono>
 #include <vector>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include "plugin_manager.h"
 

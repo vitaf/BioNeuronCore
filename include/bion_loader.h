@@ -20,15 +20,25 @@ struct BionData {
     IntraConnection*  connections;
     Synapse*          synapses;
     Nucleus*          nuclei;
+    float*            nt_storage;    // v16: SoA-буфер NT (intra+neuro+cleft)
+    uint16_t          nt_count;      // v16: фактическое число NT
+    Modifier*         mod_storage;   // v16: SoA-буфер модификаторов (per-сегмент)
+    Gene*             gene_storage;  // v16: SoA-буфер генов (per-ядро)
     uint32_t          num_neurons;
     uint32_t          num_segments;
     uint32_t          num_connections;
     uint32_t          num_synapses;
     uint32_t          num_nuclei;
+    uint32_t          seg_capacity;    // >= num_segments (запас для топологии роста)
+    uint32_t          conn_capacity;   // >= num_connections
+    uint32_t          syn_capacity;    // >= num_synapses
 };
 
 // ── Host-память (new[]/delete[], не требует SYCL) ───────────────────────
 
+// Загрузка с запасом (capacity-pool) для роста топологии во время симуляции.
+int  bion_load_host_capacity(const char* filename, BionData* data,
+                             uint32_t seg_headroom, uint32_t conn_headroom, uint32_t syn_headroom);
 int  bion_load_host(const char* filename, BionData* data);
 void bion_unload_host(BionData* data);
 
@@ -44,7 +54,7 @@ int  bion_load_usm(const char* filename, BionData* data, sycl::queue& q);
 void bion_unload_usm(BionData* data, sycl::queue& q);
 // Загрузка в ПРЕДВЫДЕЛЕННЫЕ буферы (data->segments/connections/synapses
 // уже указывают на готовую память). Без аллокаций → без i915 GEM-утечки.
-int  bion_load_into_buffers(const char* filename, BionData* data);
+int  bion_load_into_buffers(const char* filename, BionData* data, sycl::queue& q);
 #endif
 
 // ── CUDA unified memory (cudaMallocManaged, только с nvcc) ─────────────

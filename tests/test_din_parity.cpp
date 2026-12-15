@@ -12,6 +12,7 @@
 #include <cstring>
 #include <dlfcn.h>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_format.h"
 #include "bion_loader.h"
 
@@ -28,9 +29,9 @@ struct CudaBackend {
     void (*run_tick)(void*, float);
     void* (*bion_data)(void*);
     bool load() {
-        const char* paths[] = {"./libbiocore_gpu_backend_cuda.so",
-                               "../BioNeuronCore/build/libbiocore_gpu_backend_cuda.so",
-                               "libbiocore_gpu_backend_cuda.so"};
+        const char* paths[] = {"./libbiocore_gpu_backend.so",
+                               "../BioNeuronCore/build/libbiocore_gpu_backend.so",
+                               "libbiocore_gpu_backend.so"};
         for (int i = 0; i < 3; i++) { handle = dlopen(paths[i], RTLD_NOW); if (handle) break; }
         if (!handle) return false;
         create = (void*(*)())dlsym(handle, "gpu_backend_create");
@@ -66,21 +67,21 @@ static std::string make_din_bion(float Vm_init, bool with_glia) {
 
     // Точные параметры dIN из debug-сети
     s.modifier_count = 14;
-    s.modifiers[0].type = MOD_AXON_NAV12;      s.modifiers[0].density = 18.97f;
-    s.modifiers[1].type = MOD_KV21;            s.modifiers[1].density = 4.67f;
-    s.modifiers[2].type = MOD_PUMP_NAK;        s.modifiers[2].density = 0.211f;
-    s.modifiers[2].state[2] = 0.4f;  // pump_rate
-    s.modifiers[3].type = MOD_K2P_LEAK;        s.modifiers[3].density = 0.03f;
-    s.modifiers[4].type = MOD_KIR_CHANNEL;     s.modifiers[4].density = 0.008f;
-    s.modifiers[5].type = MOD_NAP_CHANNEL;     s.modifiers[5].density = 0.0146f;
-    s.modifiers[6].type = MOD_KCC2;            s.modifiers[6].density = 1.134f;
-    s.modifiers[7].type = MOD_CAV13;        s.modifiers[7].density = 0.536f;
-    s.modifiers[8].type = MOD_CA_LEAK;         s.modifiers[8].density = 0.434f;
-    s.modifiers[9].type = MOD_BK_CHANNEL;      s.modifiers[9].density = 0.0916f;
-    s.modifiers[10].type = MOD_CA_BUFFER;       s.modifiers[10].density = 0.764f;
-    s.modifiers[11].type = MOD_PIR_TTYPE_CALCIUM; s.modifiers[11].density = 0.805f;
-    s.modifiers[12].type = MOD_HCN2;   s.modifiers[12].density = 0.258f;
-    s.modifiers[13].type = MOD_SK_CHANNEL;     s.modifiers[13].density = 0.337f;
+    seg_modifier(&s, 0).type = MOD_AXON_NAV12;      seg_modifier(&s, 0).density = 18.97f;
+    seg_modifier(&s, 1).type = MOD_KV21;            seg_modifier(&s, 1).density = 4.67f;
+    seg_modifier(&s, 2).type = MOD_PUMP_NAK;        seg_modifier(&s, 2).density = 0.211f;
+    seg_modifier(&s, 2).state[2] = 0.4f;  // pump_rate
+    seg_modifier(&s, 3).type = MOD_K2P_LEAK;        seg_modifier(&s, 3).density = 0.03f;
+    seg_modifier(&s, 4).type = MOD_KIR_CHANNEL;     seg_modifier(&s, 4).density = 0.008f;
+    seg_modifier(&s, 5).type = MOD_NAP_CHANNEL;     seg_modifier(&s, 5).density = 0.0146f;
+    seg_modifier(&s, 6).type = MOD_KCC2;            seg_modifier(&s, 6).density = 1.134f;
+    seg_modifier(&s, 7).type = MOD_CAV13;        seg_modifier(&s, 7).density = 0.536f;
+    seg_modifier(&s, 8).type = MOD_CA_LEAK;         seg_modifier(&s, 8).density = 0.434f;
+    seg_modifier(&s, 9).type = MOD_BK_CHANNEL;      seg_modifier(&s, 9).density = 0.0916f;
+    seg_modifier(&s, 10).type = MOD_CA_BUFFER;       seg_modifier(&s, 10).density = 0.764f;
+    seg_modifier(&s, 11).type = MOD_PIR_TTYPE_CALCIUM; seg_modifier(&s, 11).density = 0.805f;
+    seg_modifier(&s, 12).type = MOD_HCN2;   seg_modifier(&s, 12).density = 0.258f;
+    seg_modifier(&s, 13).type = MOD_SK_CHANNEL;     seg_modifier(&s, 13).density = 0.337f;
 
     FILE* f = fopen(path, "wb");
     fwrite(&h, sizeof(h), 1, f);
@@ -93,6 +94,7 @@ static std::string make_din_bion(float Vm_init, bool with_glia) {
 
     if (with_glia) {
         Segment g = {}; g.id = 1; g.neuron_id = 1;
+        g.mod_offset = 14;  // после 14 модов dIN → contiguous SoA-блок
         g.segment_type = 1; g.radius = 3.0f; g.length = 6.0f; g.V_m = -80.0f;
         g.position = {10, 50, 0}; g.direction = {0, 1, 0};
         g.intra_ions[0]=15.0f; g.intra_ions[1]=140.0f; g.intra_ions[2]=0.0001f;
@@ -100,14 +102,29 @@ static std::string make_din_bion(float Vm_init, bool with_glia) {
         g.extra_ions[0]=140.0f; g.extra_ions[1]=5.0f; g.extra_ions[2]=1.2f;
         g.extra_ions[3]=130.0f; g.extra_ions[4]=2.0f;
         g.modifier_count = 2;
-        g.modifiers[0].type = MOD_GLIAL_KIR41; g.modifiers[0].density = 0.4f;
-        g.modifiers[1].type = MOD_GLIAL_NAK_PUMP; g.modifiers[1].density = 0.25f;
+        seg_modifier(&g, 0).type = MOD_GLIAL_KIR41; seg_modifier(&g, 0).density = 0.4f;
+        seg_modifier(&g, 1).type = MOD_GLIAL_NAK_PUMP; seg_modifier(&g, 1).density = 0.25f;
         fwrite(&g, sizeof(g), 1, f);
 
         IntraConnection c = {}; c.segment_a = 1; c.segment_b = 0;
         c.is_intracellular = 0; // EXTRA_ONLY
         fwrite(&c, sizeof(c), 1, f);
     }
+
+    // SoA-блоки (v15): гены → моды → NT. Без них GPU-лоадер (.so) читает моды из
+    // своего пустого g_mod_storage, а CPU-лоадер — из своего (заселённого seg_modifier)
+    // → расхождение CPU/GPU. Моды в g_mod_storage лежат контигьно (mod_offset 0 и 14).
+    {
+        int32_t ng = 0; fwrite(&ng, sizeof(int32_t), 1, f);
+        uint32_t nm = s.modifier_count + (with_glia ? 2u : 0u);  // глия: 2 мода (MOD_GLIAL_KIR41 + MOD_GLIAL_NAK_PUMP)
+        int32_t nm_w = (int32_t)nm; fwrite(&nm_w, sizeof(int32_t), 1, f);
+        if (nm > 0) fwrite(g_mod_storage, sizeof(Modifier), nm, f);
+        int32_t nc = (int32_t)g_nt_count; fwrite(&nc, sizeof(int32_t), 1, f);
+        float zero_nt[256] = {0};
+        size_t nt_total = (size_t)(with_glia ? 2 : 1) * 2 * (size_t)g_nt_count;
+        if (nt_total > 0 && nt_total <= 256) fwrite(zero_nt, sizeof(float), nt_total, f);
+    }
+
     fclose(f);
     return path;
 }

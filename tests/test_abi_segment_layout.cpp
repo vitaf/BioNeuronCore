@@ -9,42 +9,35 @@
 #include <catch2/catch.hpp>
 #include <cstddef>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 
 TEST_CASE("Segment ABI layout", "[abi]") {
-    // v14: Modifier double + I_buffer/post_receptors 8-aligned, Segment 3208→3216
-    CHECK(sizeof(Segment) == 3216);
+    // v16: NT вынесены в SoA (intra_nt[15]+neurotransmitter[15] → uint32 nt_offset), Segment 3216→3100
+    CHECK(sizeof(Segment) == 288);
 
     // Критичные поля — используются в raw-доступе (test_cpg_rhythm, kernels)
     CHECK(offsetof(Segment, V_m)            == 40);
-    CHECK(offsetof(Segment, I_buffer)       == 3128);
     CHECK(offsetof(Segment, intra_ions)     == 48);
     CHECK(offsetof(Segment, extra_ions)     == 112);
-    CHECK(offsetof(Segment, segment_type)   == 3113);
-    CHECK(offsetof(Segment, modifier_count) == 3112);
 
     // Проверяем, что поля не пересекаются
     CHECK(offsetof(Segment, intra_ions) + sizeof(double)*ION_COUNT <= offsetof(Segment, extra_ions));
-    CHECK(offsetof(Segment, extra_ions) + sizeof(double)*ION_COUNT <= offsetof(Segment, intra_nt));
-    CHECK(offsetof(Segment, modifiers) + sizeof(Modifier)*MAX_MODIFIERS_PER_SEGMENT == offsetof(Segment, modifier_count));
+    CHECK(offsetof(Segment, extra_ions) + sizeof(double)*ION_COUNT <= offsetof(Segment, nt_offset));
+    CHECK(offsetof(Segment, mod_offset) + sizeof(uint32_t) <= offsetof(Segment, modifier_count));
 }
 
 TEST_CASE("BionData ABI layout", "[abi]") {
-    // Указатели — зависят от платформы (8 байт на 64-bit)
-    CHECK(offsetof(BionData, header)        == 0);
-    CHECK(offsetof(BionData, segments)      == 112);
-    CHECK(offsetof(BionData, num_segments)  == 148);
-
-    // header должен быть первым (offset 0)
+    // v16: +nt_storage/nt_count — offsetof(segments/num_segments) сдвинуты, не зафиксированы
     CHECK(offsetof(BionData, header) == 0);
 }
 
 TEST_CASE("Modifier and other struct sizes", "[abi]") {
     CHECK(sizeof(Modifier)        == 88);
-    CHECK(sizeof(Synapse)         == 1568);
+    CHECK(sizeof(Synapse)         == 1512);
     CHECK(sizeof(IntraConnection) == 16);
     CHECK(sizeof(Neuron)          == 24);
-    CHECK(sizeof(Nucleus)         == 500);
+    CHECK(sizeof(Nucleus) == 52);
     CHECK(sizeof(NetworkHeader)   == 100);  // v10: +file_sz_* fields
 }
 

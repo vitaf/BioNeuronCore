@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "bion_loader.h"
 #include "kernel_dispatch.h"
 
@@ -26,7 +27,7 @@ extern "C" {
 // Помощник: добавить модификатор с плотностью.
 static void add_mod(Segment& s, uint8_t type, float density) {
     if (s.modifier_count < MAX_MODIFIERS_PER_SEGMENT) {
-        Modifier& m = s.modifiers[s.modifier_count++];
+        Modifier& m = seg_modifier(&s, s.modifier_count++);
         m.type = type; m.density = density;
     }
 }
@@ -114,9 +115,9 @@ TEST_CASE("AIS single AP: human densities + gradients + geometry", "[ais-single-
         float Cm = area * 0.01f;
         float Itot = 0.0f;
         for (int j = 0; j < segs[i].modifier_count; j++) {
-            float I = dispatch_modifier_current(0, segs[i].modifiers[j].type, &segs[i].modifiers[j], &segs[i], 0.1f);
+            float I = dispatch_modifier_current(seg_modifier(&segs[i], j).type, &seg_modifier(&segs[i], j), &segs[i], 0.1f, &g_soa);
             Itot += I;
-            printf("  seg%d[%d] type=%d I=%.3f pA\n", i, j, segs[i].modifiers[j].type, I);
+            printf("  seg%d[%d] type=%d I=%.3f pA\n", i, j, seg_modifier(&segs[i], j).type, I);
         }
         printf("[DEBUG] seg%d area=%.1f Cm=%.3fpF I_total=%.2f pA  dV/dt=%.1f mV/ms\n",
                i, area, Cm, Itot, Itot / Cm);
@@ -146,8 +147,8 @@ done_settle:;
            segs[0].intra_ions[0], segs[0].intra_ions[1], segs[0].intra_ions[2], segs[0].intra_ions[3], segs[0].intra_ions[4],
            segs[0].extra_ions[0], segs[0].extra_ions[1]);
     for (int j = 0; j < segs[0].modifier_count; j++) {
-        float I = dispatch_modifier_current(0, segs[0].modifiers[j].type, &segs[0].modifiers[j], &segs[0], 0.1f);
-        printf("[DEBUG] soma mod type=%d dens=%.2f I=%.6f\n", segs[0].modifiers[j].type, segs[0].modifiers[j].density, I);
+        float I = dispatch_modifier_current(seg_modifier(&segs[0], j).type, &seg_modifier(&segs[0], j), &segs[0], 0.1f, &g_soa);
+        printf("[DEBUG] soma mod type=%d dens=%.2f I=%.6f\n", seg_modifier(&segs[0], j).type, seg_modifier(&segs[0], j).density, I);
     }
     float rest[4];
     for (int i = 0; i < 4; i++) rest[i] = segs[i].V_m;

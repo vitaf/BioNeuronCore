@@ -3,6 +3,7 @@
 // Краснодар, Россия / Krasnodar, Russia. Все права защищены. All rights reserved.
 
 #include "bion_loader.h"
+#include "nt_registry.h"
 #include "daemon_log.h"
 #include <cstdio>
 #include <cstdlib>
@@ -73,9 +74,9 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
     data->segments    = (Segment*)sycl::malloc_shared(
         data->num_segments * sizeof(Segment), q);
     data->connections = (IntraConnection*)sycl::malloc_shared(
-        data->num_connections * sizeof(IntraConnection), q);
+        (data->num_connections > 0 ? data->num_connections : 1) * sizeof(IntraConnection), q);
     data->synapses    = (Synapse*)sycl::malloc_shared(
-        data->num_synapses * sizeof(Synapse), q);
+        (data->num_synapses > 0 ? data->num_synapses : 1) * sizeof(Synapse), q);
 
     if ((data->num_neurons > 0 && !data->neurons) ||
         !data->segments ||
@@ -85,6 +86,18 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
         fclose(f);
         return BION_ERR_USM_ALLOC;
     }
+
+    // v16: SoA NT — аллоцировать nt_storage (USM). nt_offset проставим ПОСЛЕ чтения
+    // (bion_read_segments/synapses перезаписывают структуры — тот же баг, что host b5afc03).
+    nt_registry_init();
+    g_nt_count = nt_total_count();
+    data->nt_count = (uint16_t)g_nt_count;
+    data->nt_storage = (float*)sycl::malloc_shared(
+        ((size_t)data->num_segments * 2 + data->num_synapses) * g_nt_count * sizeof(float), q);
+    g_nt_storage = data->nt_storage;
+    if (!data->nt_storage) { bion_unload_usm(data, q); fclose(f); return BION_ERR_USM_ALLOC; }
+    memset(data->nt_storage, 0,
+           ((size_t)data->num_segments * 2 + data->num_synapses) * g_nt_count * sizeof(float));
 
     if (data->num_neurons > 0)
         fread(data->neurons, sizeof(Neuron), data->num_neurons, f);
@@ -119,11 +132,13 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
             }
             Segment* s = &data->segments[i];
             memset(s, 0, sizeof(Segment));
+            s->mod_offset = i * MAX_MODIFIERS_PER_SEGMENT;
+            s->nt_offset = i * 2 * (uint32_t)g_nt_count;
             memcpy(s, &v4seg, offsetof(V4Segment, modifiers));
             s->modifier_count = v4seg.modifier_count;
             if (s->modifier_count > 16) s->modifier_count = 16;
             for (int j = 0; j < s->modifier_count; j++)
-                memcpy(&s->modifiers[j], &v4seg.modifiers[j], sizeof(Modifier));
+                memcpy(&seg_modifier(s, j), &v4seg.modifiers[j], sizeof(Modifier));
             s->segment_type = v4seg.segment_type;
             s->ATP_level = v4seg.ATP_level;
             s->temperature = v4seg.temperature;
@@ -169,6 +184,8 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
             fread(&v3seg, sizeof(V3Segment), 1, f);
             Segment* s = &data->segments[i];
             memset(s, 0, sizeof(Segment));
+            s->mod_offset = i * MAX_MODIFIERS_PER_SEGMENT;
+            s->nt_offset = i * 2 * (uint32_t)g_nt_count;
             s->id = v3seg.id;
             s->neuron_id = v3seg.neuron_id;
             s->position = v3seg.position;
@@ -178,7 +195,7 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
             s->V_m = v3seg.V_m;
             for (int j = 0; j < 4; j++)  s->intra_ions[j] = v3seg.intra_ions[j];
             for (int j = 0; j < 4; j++)  s->extra_ions[j] = v3seg.extra_ions[j];
-            for (int j = 0; j < 12; j++) s->neurotransmitter[j] = v3seg.neurotransmitter[j];
+            for (int j = 0; j < 12; j++) g_nt_storage[s->nt_offset + g_nt_count + j] = v3seg.neurotransmitter[j];
             s->modifier_count = v3seg.modifier_count;
             s->segment_type = 0;
             s->ATP_level = v3seg.ATP_level;
@@ -187,11 +204,11 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
             for (int j = 0; j < 16; j++) s->intra_connection_ids[j] = v3seg.intra_connection_ids[j];
             s->intra_connection_count = v3seg.intra_connection_count;
             for (int j = 0; j < s->modifier_count; j++) {
-                s->modifiers[j].type = v3seg.modifiers[j].type;
-                s->modifiers[j].density = v3seg.modifiers[j].density;
-                for (int k = 0; k < 8; k++) s->modifiers[j].state[k] = v3seg.modifiers[j].state[k];
-                s->modifiers[j].active_vars = v3seg.modifiers[j].active_vars;
-                s->modifiers[j].flags = v3seg.modifiers[j].flags;
+                seg_modifier(s, j).type = v3seg.modifiers[j].type;
+                seg_modifier(s, j).density = v3seg.modifiers[j].density;
+                for (int k = 0; k < 8; k++) seg_modifier(s, j).state[k] = v3seg.modifiers[j].state[k];
+                seg_modifier(s, j).active_vars = v3seg.modifiers[j].active_vars;
+                seg_modifier(s, j).flags = v3seg.modifiers[j].flags;
             }
         }
     }
@@ -215,6 +232,9 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
             fread(data->connections, sizeof(IntraConnection), data->num_connections, f);
         }
     }
+    // Временные смещения cleft-NT для миграции синапсов (совпадают с prefix-sum ниже).
+    for (uint32_t i = 0; i < data->num_synapses; i++)
+        data->synapses[i].nt_offset = data->seg_capacity * 2 * g_nt_count + i * g_nt_count;
     if (data->num_synapses > 0) {
         if (data->header.version <= 6) {
             struct SynapseV6_G { uint8_t raw[824]; };
@@ -245,34 +265,47 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
                 NucleusV5_G nv5;
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
                     fread(&nv5, sizeof(NucleusV5_G), 1, f);
-                    memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                     data->nuclei[i].neuron_id = nv5.id;
                     data->nuclei[i].enabled = nv5.en;
                     data->nuclei[i].consolidation_mode = nv5.cm;
                     data->nuclei[i].consolidation_interval_ticks = nv5.ci;
                     data->nuclei[i].last_consolidation_tick = nv5.lc;
-                    for (int g = 0; g < 20; g++) { data->nuclei[i].gene_activity[g] = nv5.ga[g]; data->nuclei[i].protein_level[g] = nv5.pl[g]; }
+                    for (int g = 0; g < 20; g++) { *gene_activity_slot(&data->nuclei[i], g) = nv5.ga[g]; *gene_protein_slot(&data->nuclei[i], g) = nv5.pl[g]; }
                     data->nuclei[i].protein_synthesis_rate = nv5.ps;
                     data->nuclei[i].pcreb_level = nv5.pc; data->nuclei[i].erk_level = nv5.er;
                     data->nuclei[i].nfkb_level = nv5.nf; data->nuclei[i].mtorc1_level = nv5.mt;
                     data->nuclei[i].amino_acid_level = nv5.aa;
                 }
             } else if (data->header.version == 6) {
-                struct NucleusV6_G { uint8_t raw[332]; };
+                struct NucleusV6_G {
+                    uint32_t id; uint8_t en, cm, pad[2]; uint32_t ci, lc;
+                    float ga[36], pl[36]; float ps, pc, er, nf, mt, aa; uint8_t rs[4];
+                };
                 std::vector<NucleusV6_G> old_nuc(data->num_nuclei);
-                fread(old_nuc.data(), 332, data->num_nuclei, f);
+                fread(old_nuc.data(), sizeof(NucleusV6_G), data->num_nuclei, f);
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
-                    memcpy(&data->nuclei[i], &old_nuc[i], 332);
-                    for (int g = 36; g < 46; g++) {
-                        data->nuclei[i].gene_activity[g] = 0.0f;
-                        data->nuclei[i].protein_level[g]  = 0.0f;
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                    gene_pool_init(&data->nuclei[i]);
+                    data->nuclei[i].neuron_id = old_nuc[i].id;
+                    data->nuclei[i].enabled = old_nuc[i].en;
+                    data->nuclei[i].consolidation_mode = old_nuc[i].cm;
+                    data->nuclei[i].consolidation_interval_ticks = old_nuc[i].ci;
+                    data->nuclei[i].last_consolidation_tick = old_nuc[i].lc;
+                    for (int g = 0; g < 36; g++) {
+                        *gene_activity_slot(&data->nuclei[i], g) = old_nuc[i].ga[g];
+                        *gene_protein_slot(&data->nuclei[i], g)  = old_nuc[i].pl[g];
                     }
+                    data->nuclei[i].protein_synthesis_rate = old_nuc[i].ps;
+                    data->nuclei[i].pcreb_level = old_nuc[i].pc; data->nuclei[i].erk_level = old_nuc[i].er;
+                    data->nuclei[i].nfkb_level = old_nuc[i].nf; data->nuclei[i].mtorc1_level = old_nuc[i].mt;
+                    data->nuclei[i].amino_acid_level = old_nuc[i].aa;
                 }
             } else if (data->header.file_sz_nucleus == BION_NUCLEUS_SIZE_V46) {
                 NucleusV46 nv46;
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
                     if (fread(&nv46, sizeof(NucleusV46), 1, f) != 1) break;
-                    memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                     bion_migrate_nucleus_v46(&nv46, &data->nuclei[i]);
                 }
             } else {
@@ -284,13 +317,81 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
         data->nuclei = new (std::nothrow) Nucleus[data->num_nuclei];
         if (data->nuclei) {
             for (uint32_t i = 0; i < data->num_nuclei; i++) {
-                memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                 data->nuclei[i].neuron_id = data->neurons[i].id;
                 data->nuclei[i].enabled = 1;
                 data->nuclei[i].consolidation_mode = 3;
                 data->nuclei[i].consolidation_interval_ticks = 0;
                 data->nuclei[i].amino_acid_level = 0.5f;
             }
+        }
+    }
+
+    // v16: nt_offset ПОСЛЕ чтения (bion_read_* перезаписал структуры — пере-проставляем).
+    for (uint32_t i = 0; i < data->num_segments; i++)
+        data->segments[i].nt_offset = i * 2 * (uint32_t)g_nt_count;
+    for (uint32_t i = 0; i < data->num_synapses; i++)
+        data->synapses[i].nt_offset = (uint32_t)(data->num_segments * 2 * g_nt_count) + i * (uint32_t)g_nt_count;
+
+    // v16: гены → SoA (prefix-sum по gene_count).
+    {
+        size_t total_genes = 0;
+        for (uint32_t i = 0; i < data->num_nuclei; i++) total_genes += data->nuclei[i].gene_count;
+        data->gene_storage = (Gene*)sycl::malloc_shared(
+            (total_genes > 0 ? total_genes : 1) * sizeof(Gene), q);
+        g_gene_storage = data->gene_storage;
+        if (!data->gene_storage) { bion_unload_usm(data, q); fclose(f); return BION_ERR_USM_ALLOC; }
+        memset(data->gene_storage, 0, (total_genes > 0 ? total_genes : 1) * sizeof(Gene));
+        uint32_t off = 0;
+        for (uint32_t i = 0; i < data->num_nuclei; i++) {
+            data->nuclei[i].gene_offset = off;
+            off += data->nuclei[i].gene_count;
+        }
+    }
+
+    // v16: моды → SoA (prefix-sum по modifier_count).
+    {
+        size_t total_mods = 0;
+        for (uint32_t i = 0; i < data->num_segments; i++) total_mods += data->segments[i].modifier_count;
+        data->mod_storage = (Modifier*)sycl::malloc_shared(
+            (total_mods > 0 ? total_mods : 1) * sizeof(Modifier), q);
+        Modifier* old_mod_storage = g_mod_storage;
+        g_mod_storage = data->mod_storage;
+        soa_storage_sync();
+        if (!data->mod_storage) { bion_unload_usm(data, q); fclose(f); return BION_ERR_USM_ALLOC; }
+        memset(data->mod_storage, 0, (total_mods > 0 ? total_mods : 1) * sizeof(Modifier));
+        uint32_t off = 0;
+        for (uint32_t i = 0; i < data->num_segments; i++) {
+            data->segments[i].mod_offset = off;
+            off += data->segments[i].modifier_count;
+        }
+        // Переносим моды из fallback (i*32) в компактный SoA — ТОЛЬКО для inline-форматов (v3-v14).
+        // Для SoA (file_sz_segment == sizeof(Segment)) моды уже прочитаны напрямую — fallback не заполнен (OOB).
+        if (data->header.file_sz_segment != sizeof(Segment)) {
+            for (uint32_t i = 0; i < data->num_segments; i++)
+                for (int j = 0; j < data->segments[i].modifier_count; j++)
+                    data->mod_storage[data->segments[i].mod_offset + j] = old_mod_storage[i * MAX_MODIFIERS_PER_SEGMENT + j];
+        }
+    }
+
+    // v16: SoA-блоки (count-prefixed) — гены → моды → NT, читаем ДО fclose (иначе UB).
+    {
+        int32_t ng = 0;
+        if (fread(&ng, sizeof(int32_t), 1, f) == 1 && ng > 0 && data->gene_storage)
+            fread(data->gene_storage, sizeof(Gene), (size_t)ng, f);
+    }
+    {
+        int32_t nm = 0;
+        if (fread(&nm, sizeof(int32_t), 1, f) == 1 && nm > 0 && data->mod_storage)
+            fread(data->mod_storage, sizeof(Modifier), (size_t)nm, f);
+    }
+    {
+        int32_t nc = 0;
+        if (fread(&nc, sizeof(int32_t), 1, f) == 1 && nc > 0 && nc <= g_nt_count) {
+            size_t nt_total = (size_t)data->num_segments * 2 * (size_t)nc
+                            + (size_t)data->num_synapses * (size_t)nc;
+            if (nt_total > 0 && data->nt_storage)
+                fread(data->nt_storage, sizeof(float), nt_total, f);
         }
     }
 
@@ -359,7 +460,7 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
                 data->segments[b].intra_connection_count++] = i;
         }
     }
-    
+
     return 0;
 }
 
@@ -368,7 +469,7 @@ int bion_load_usm(const char* filename, BionData* data, sycl::queue& q) {
 // Указатели должны быть уже установлены в data (через L0PoolManager или
 // capacity-based reuse в Simulation).
 // neurons/nuclei — host-only, аллоцируются через new[] как обычно.
-int bion_load_into_buffers(const char* filename, BionData* data) {
+int bion_load_into_buffers(const char* filename, BionData* data, sycl::queue& q) {
     // segments/connections/synapses уже установлены вызывающим кодом
     // neurons/nuclei будут выделены здесь
     data->neurons = nullptr;
@@ -421,6 +522,17 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
         fclose(f); return BION_ERR_USM_ALLOC;
     }
 
+    // v16: SoA NT — аллоцировать nt_storage (USM). nt_offset ПОСЛЕ чтения (см. ниже).
+    nt_registry_init();
+    g_nt_count = nt_total_count();
+    data->nt_count = (uint16_t)g_nt_count;
+    data->nt_storage = (float*)sycl::malloc_shared(
+        ((size_t)data->num_segments * 2 + data->num_synapses) * g_nt_count * sizeof(float), q);
+    g_nt_storage = data->nt_storage;
+    if (!data->nt_storage) { delete[] data->neurons; data->neurons = nullptr; fclose(f); return BION_ERR_USM_ALLOC; }
+    memset(data->nt_storage, 0,
+           ((size_t)data->num_segments * 2 + data->num_synapses) * g_nt_count * sizeof(float));
+
     // ── Чтение данных (идентично bion_load_usm) ──────────────────────
     if (data->num_neurons > 0)
         fread(data->neurons, sizeof(Neuron), data->num_neurons, f);
@@ -453,7 +565,7 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
             s->modifier_count = v4seg.modifier_count;
             if (s->modifier_count > 16) s->modifier_count = 16;
             for (int j = 0; j < s->modifier_count; j++)
-                memcpy(&s->modifiers[j], &v4seg.modifiers[j], sizeof(Modifier));
+                memcpy(&seg_modifier(s, j), &v4seg.modifiers[j], sizeof(Modifier));
             s->segment_type = v4seg.segment_type;
             s->ATP_level = v4seg.ATP_level; s->temperature = v4seg.temperature;
             s->I_buffer = v4seg.I_buffer; s->transcription_signal = v4seg.transcription_signal;
@@ -477,14 +589,14 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
             s->position = v3.position; s->direction = {0,1,0};
             s->length = v3.length; s->radius = v3.radius; s->V_m = v3.V_m;
             for (int j=0;j<4;j++){s->intra_ions[j]=v3.intra_ions[j];s->extra_ions[j]=v3.extra_ions[j];}
-            for (int j=0;j<12;j++) s->neurotransmitter[j]=v3.nt[j];
+            for (int j=0;j<12;j++) g_nt_storage[s->nt_offset + g_nt_count + j]=v3.nt[j];
             s->modifier_count=v3.mc; s->ATP_level=v3.ATP; s->temperature=v3.temp; s->I_buffer=v3.Ib;
             for (int j=0;j<16;j++) s->intra_connection_ids[j]=v3.ic_ids[j];
             s->intra_connection_count=v3.icc;
             for (int j=0;j<s->modifier_count;j++){
-                s->modifiers[j].type=v3.mods[j].type;s->modifiers[j].density=v3.mods[j].density;
-                for (int k=0;k<8;k++)s->modifiers[j].state[k]=v3.mods[j].state[k];
-                s->modifiers[j].active_vars=v3.mods[j].av;s->modifiers[j].flags=v3.mods[j].fl;
+                seg_modifier(s, j).type=v3.mods[j].type;seg_modifier(s, j).density=v3.mods[j].density;
+                for (int k=0;k<8;k++)seg_modifier(s, j).state[k]=v3.mods[j].state[k];
+                seg_modifier(s, j).active_vars=v3.mods[j].av;seg_modifier(s, j).flags=v3.mods[j].fl;
             }
         }
     }
@@ -508,6 +620,9 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
     }
 
     // Synapses
+    // Временные смещения cleft-NT для миграции синапсов (совпадают с prefix-sum ниже).
+    for (uint32_t i = 0; i < data->num_synapses; i++)
+        data->synapses[i].nt_offset = data->seg_capacity * 2 * g_nt_count + i * g_nt_count;
     if (data->num_synapses > 0) {
         if (data->header.version <= 6) {
             struct SV6 { uint8_t raw[824]; };
@@ -535,29 +650,35 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
             NV5 nv5;
             for (uint32_t i = 0; i < data->num_nuclei; i++) {
                 fread(&nv5, sizeof(NV5), 1, f);
-                memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                 data->nuclei[i].neuron_id = nv5.id; data->nuclei[i].enabled = nv5.en;
                 data->nuclei[i].consolidation_mode = nv5.cm;
                 data->nuclei[i].consolidation_interval_ticks = nv5.ci;
                 data->nuclei[i].last_consolidation_tick = nv5.lc;
-                for (int g=0;g<20;g++){data->nuclei[i].gene_activity[g]=nv5.ga[g];data->nuclei[i].protein_level[g]=nv5.pl[g];}
+                for (int g=0;g<20;g++){*gene_activity_slot(&data->nuclei[i], g)=nv5.ga[g];*gene_protein_slot(&data->nuclei[i], g)=nv5.pl[g];}
                 data->nuclei[i].protein_synthesis_rate=nv5.ps;data->nuclei[i].pcreb_level=nv5.pc;
                 data->nuclei[i].erk_level=nv5.er;data->nuclei[i].nfkb_level=nv5.nf;
                 data->nuclei[i].mtorc1_level=nv5.mt;data->nuclei[i].amino_acid_level=nv5.aa;
             }
         } else if (data->header.version == 6) {
-            struct NV6 { uint8_t raw[332]; };
+            struct NV6 { uint32_t id; uint8_t en, cm, pad[2]; uint32_t ci, lc; float ga[36], pl[36]; float ps, pc, er, nf, mt, aa; uint8_t rs[4]; };
             std::vector<NV6> on(data->num_nuclei);
-            fread(on.data(), 332, data->num_nuclei, f);
+            fread(on.data(), sizeof(NV6), data->num_nuclei, f);
             for (uint32_t i=0;i<data->num_nuclei;i++){
-                memcpy(&data->nuclei[i],&on[i],332);
-                for(int g=36;g<46;g++){data->nuclei[i].gene_activity[g]=0;data->nuclei[i].protein_level[g]=0;}
+                memset(&data->nuclei[i],0,sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
+                data->nuclei[i].neuron_id=on[i].id; data->nuclei[i].enabled=on[i].en;
+                data->nuclei[i].consolidation_mode=on[i].cm; data->nuclei[i].consolidation_interval_ticks=on[i].ci;
+                data->nuclei[i].last_consolidation_tick=on[i].lc;
+                for(int g=0;g<36;g++){*gene_activity_slot(&data->nuclei[i], g)=on[i].ga[g];*gene_protein_slot(&data->nuclei[i], g)=on[i].pl[g];}
+                data->nuclei[i].protein_synthesis_rate=on[i].ps;data->nuclei[i].pcreb_level=on[i].pc;
+                data->nuclei[i].erk_level=on[i].er;data->nuclei[i].nfkb_level=on[i].nf;
+                data->nuclei[i].mtorc1_level=on[i].mt;data->nuclei[i].amino_acid_level=on[i].aa;
             }
         } else if (data->header.file_sz_nucleus == BION_NUCLEUS_SIZE_V46) {
             NucleusV46 nv46;
             for (uint32_t i=0;i<data->num_nuclei;i++){
                 if (fread(&nv46, sizeof(NucleusV46), 1, f) != 1) break;
-                memset(&data->nuclei[i],0,sizeof(Nucleus));
+                memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                 bion_migrate_nucleus_v46(&nv46,&data->nuclei[i]);
             }
         } else {
@@ -567,10 +688,78 @@ int bion_load_into_buffers(const char* filename, BionData* data) {
         data->num_nuclei = data->num_neurons;
         data->nuclei = new Nucleus[data->num_nuclei];
         for (uint32_t i=0;i<data->num_nuclei;i++){
-            memset(&data->nuclei[i],0,sizeof(Nucleus));
+            memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
             data->nuclei[i].neuron_id=data->neurons[i].id;
             data->nuclei[i].enabled=1;data->nuclei[i].consolidation_mode=3;
             data->nuclei[i].amino_acid_level=0.5f;
+        }
+    }
+
+    // v16: nt_offset ПОСЛЕ чтения (bion_read_* перезаписал структуры).
+    for (uint32_t i = 0; i < data->num_segments; i++)
+        data->segments[i].nt_offset = i * 2 * (uint32_t)g_nt_count;
+    for (uint32_t i = 0; i < data->num_synapses; i++)
+        data->synapses[i].nt_offset = (uint32_t)(data->num_segments * 2 * g_nt_count) + i * (uint32_t)g_nt_count;
+
+    // v16: гены → SoA (prefix-sum по gene_count).
+    {
+        size_t total_genes = 0;
+        for (uint32_t i = 0; i < data->num_nuclei; i++) total_genes += data->nuclei[i].gene_count;
+        data->gene_storage = (Gene*)sycl::malloc_shared(
+            (total_genes > 0 ? total_genes : 1) * sizeof(Gene), q);
+        g_gene_storage = data->gene_storage;
+        if (!data->gene_storage) { delete[] data->neurons; delete[] data->nuclei; sycl::free(data->nt_storage, q); data->nt_storage = nullptr; fclose(f); return BION_ERR_USM_ALLOC; }
+        memset(data->gene_storage, 0, (total_genes > 0 ? total_genes : 1) * sizeof(Gene));
+        uint32_t off = 0;
+        for (uint32_t i = 0; i < data->num_nuclei; i++) {
+            data->nuclei[i].gene_offset = off;
+            off += data->nuclei[i].gene_count;
+        }
+    }
+
+    // v16: моды → SoA (prefix-sum по modifier_count).
+    {
+        size_t total_mods = 0;
+        for (uint32_t i = 0; i < data->num_segments; i++) total_mods += data->segments[i].modifier_count;
+        data->mod_storage = (Modifier*)sycl::malloc_shared(
+            (total_mods > 0 ? total_mods : 1) * sizeof(Modifier), q);
+        Modifier* old_mod_storage = g_mod_storage;
+        g_mod_storage = data->mod_storage;
+        soa_storage_sync();
+        if (!data->mod_storage) { delete[] data->neurons; delete[] data->nuclei; sycl::free(data->nt_storage, q); data->nt_storage = nullptr; sycl::free(data->gene_storage, q); data->gene_storage = nullptr; fclose(f); return BION_ERR_USM_ALLOC; }
+        memset(data->mod_storage, 0, (total_mods > 0 ? total_mods : 1) * sizeof(Modifier));
+        uint32_t off = 0;
+        for (uint32_t i = 0; i < data->num_segments; i++) {
+            data->segments[i].mod_offset = off;
+            off += data->segments[i].modifier_count;
+        }
+        // Переносим моды из fallback (i*32) в компактный SoA — ТОЛЬКО для inline-форматов (v3-v14).
+        // Для SoA (file_sz_segment == sizeof(Segment)) моды уже прочитаны напрямую — fallback не заполнен (OOB).
+        if (data->header.file_sz_segment != sizeof(Segment)) {
+            for (uint32_t i = 0; i < data->num_segments; i++)
+                for (int j = 0; j < data->segments[i].modifier_count; j++)
+                    data->mod_storage[data->segments[i].mod_offset + j] = old_mod_storage[i * MAX_MODIFIERS_PER_SEGMENT + j];
+        }
+    }
+
+    // v16: SoA-блоки (count-prefixed) — гены → моды → NT, читаем ДО fclose.
+    {
+        int32_t ng = 0;
+        if (fread(&ng, sizeof(int32_t), 1, f) == 1 && ng > 0 && data->gene_storage)
+            fread(data->gene_storage, sizeof(Gene), (size_t)ng, f);
+    }
+    {
+        int32_t nm = 0;
+        if (fread(&nm, sizeof(int32_t), 1, f) == 1 && nm > 0 && data->mod_storage)
+            fread(data->mod_storage, sizeof(Modifier), (size_t)nm, f);
+    }
+    {
+        int32_t nc = 0;
+        if (fread(&nc, sizeof(int32_t), 1, f) == 1 && nc > 0 && nc <= g_nt_count) {
+            size_t nt_total = (size_t)data->num_segments * 2 * (size_t)nc
+                            + (size_t)data->num_synapses * (size_t)nc;
+            if (nt_total > 0 && data->nt_storage)
+                fread(data->nt_storage, sizeof(float), nt_total, f);
         }
     }
 
@@ -616,6 +805,12 @@ void bion_unload_usm(BionData* data, sycl::queue& q) {
     if (data->connections) { sycl::free(data->connections, q); data->connections = nullptr; }
     if (data->synapses)    { sycl::free(data->synapses, q);    data->synapses = nullptr; }
     if (data->nuclei)      { delete[] data->nuclei;            data->nuclei = nullptr; }
+    if (data->nt_storage)  { sycl::free(data->nt_storage, q);  data->nt_storage = nullptr; }
+    if (data->mod_storage) { sycl::free(data->mod_storage, q); data->mod_storage = nullptr; }
+    if (data->gene_storage){ sycl::free(data->gene_storage, q); data->gene_storage = nullptr; }
+    nt_storage_reset();
+    mod_storage_reset();
+    gene_storage_reset();
     data->num_neurons = 0;
     data->num_segments = 0;
     data->num_connections = 0;
@@ -740,11 +935,13 @@ int bion_load_cuda(const char* filename, BionData* data) {
             }
             Segment* s = &data->segments[i];
             memset(s, 0, sizeof(Segment));
+            s->mod_offset = i * MAX_MODIFIERS_PER_SEGMENT;
+            s->nt_offset = i * 2 * (uint32_t)g_nt_count;
             memcpy(s, &v4seg, offsetof(V4Segment, modifiers));
             s->modifier_count = v4seg.modifier_count;
             if (s->modifier_count > 16) s->modifier_count = 16;
             for (int j = 0; j < s->modifier_count; j++)
-                memcpy(&s->modifiers[j], &v4seg.modifiers[j], sizeof(Modifier));
+                memcpy(&seg_modifier(s, j), &v4seg.modifiers[j], sizeof(Modifier));
             s->segment_type = v4seg.segment_type;
             s->ATP_level = v4seg.ATP_level;
             s->temperature = v4seg.temperature;
@@ -790,6 +987,8 @@ int bion_load_cuda(const char* filename, BionData* data) {
             fread(&v3seg, sizeof(V3Segment), 1, f);
             Segment* s = &data->segments[i];
             memset(s, 0, sizeof(Segment));
+            s->mod_offset = i * MAX_MODIFIERS_PER_SEGMENT;
+            s->nt_offset = i * 2 * (uint32_t)g_nt_count;
             s->id = v3seg.id;
             s->neuron_id = v3seg.neuron_id;
             s->position = v3seg.position;
@@ -799,7 +998,7 @@ int bion_load_cuda(const char* filename, BionData* data) {
             s->V_m = v3seg.V_m;
             for (int j = 0; j < 4; j++)  s->intra_ions[j] = v3seg.intra_ions[j];
             for (int j = 0; j < 4; j++)  s->extra_ions[j] = v3seg.extra_ions[j];
-            for (int j = 0; j < 12; j++) s->neurotransmitter[j] = v3seg.neurotransmitter[j];
+            for (int j = 0; j < 12; j++) g_nt_storage[s->nt_offset + g_nt_count + j] = v3seg.neurotransmitter[j];
             s->modifier_count = v3seg.modifier_count;
             s->segment_type = 0;
             s->ATP_level = v3seg.ATP_level;
@@ -808,11 +1007,11 @@ int bion_load_cuda(const char* filename, BionData* data) {
             for (int j = 0; j < 16; j++) s->intra_connection_ids[j] = v3seg.intra_connection_ids[j];
             s->intra_connection_count = v3seg.intra_connection_count;
             for (int j = 0; j < s->modifier_count; j++) {
-                s->modifiers[j].type = v3seg.modifiers[j].type;
-                s->modifiers[j].density = v3seg.modifiers[j].density;
-                for (int k = 0; k < 8; k++) s->modifiers[j].state[k] = v3seg.modifiers[j].state[k];
-                s->modifiers[j].active_vars = v3seg.modifiers[j].active_vars;
-                s->modifiers[j].flags = v3seg.modifiers[j].flags;
+                seg_modifier(s, j).type = v3seg.modifiers[j].type;
+                seg_modifier(s, j).density = v3seg.modifiers[j].density;
+                for (int k = 0; k < 8; k++) seg_modifier(s, j).state[k] = v3seg.modifiers[j].state[k];
+                seg_modifier(s, j).active_vars = v3seg.modifiers[j].active_vars;
+                seg_modifier(s, j).flags = v3seg.modifiers[j].flags;
             }
         }
     }
@@ -836,6 +1035,9 @@ int bion_load_cuda(const char* filename, BionData* data) {
             fread(data->connections, sizeof(IntraConnection), data->num_connections, f);
         }
     }
+    // Временные смещения cleft-NT для миграции синапсов (совпадают с prefix-sum ниже).
+    for (uint32_t i = 0; i < data->num_synapses; i++)
+        data->synapses[i].nt_offset = data->seg_capacity * 2 * g_nt_count + i * g_nt_count;
     if (data->num_synapses > 0) {
         if (data->header.version <= 6) {
             struct SynapseV6_CU { uint8_t raw[824]; };
@@ -865,34 +1067,43 @@ int bion_load_cuda(const char* filename, BionData* data) {
                 NucleusV5_CU nv5;
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
                     fread(&nv5, sizeof(NucleusV5_CU), 1, f);
-                    memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                     data->nuclei[i].neuron_id = nv5.id;
                     data->nuclei[i].enabled = nv5.en;
                     data->nuclei[i].consolidation_mode = nv5.cm;
                     data->nuclei[i].consolidation_interval_ticks = nv5.ci;
                     data->nuclei[i].last_consolidation_tick = nv5.lc;
-                    for (int g = 0; g < 20; g++) { data->nuclei[i].gene_activity[g] = nv5.ga[g]; data->nuclei[i].protein_level[g] = nv5.pl[g]; }
+                    for (int g = 0; g < 20; g++) { *gene_activity_slot(&data->nuclei[i], g) = nv5.ga[g]; *gene_protein_slot(&data->nuclei[i], g) = nv5.pl[g]; }
                     data->nuclei[i].protein_synthesis_rate = nv5.ps;
                     data->nuclei[i].pcreb_level = nv5.pc; data->nuclei[i].erk_level = nv5.er;
                     data->nuclei[i].nfkb_level = nv5.nf; data->nuclei[i].mtorc1_level = nv5.mt;
                     data->nuclei[i].amino_acid_level = nv5.aa;
                 }
             } else if (data->header.version == 6) {
-                struct NucleusV6_CU { uint8_t raw[332]; };
+                struct NucleusV6_CU { uint32_t id; uint8_t en, cm, pad[2]; uint32_t ci, lc; float ga[36], pl[36]; float ps, pc, er, nf, mt, aa; uint8_t rs[4]; };
                 std::vector<NucleusV6_CU> old_nuc(data->num_nuclei);
-                fread(old_nuc.data(), 332, data->num_nuclei, f);
+                fread(old_nuc.data(), sizeof(NucleusV6_CU), data->num_nuclei, f);
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
-                    memcpy(&data->nuclei[i], &old_nuc[i], 332);
-                    for (int g = 36; g < 46; g++) {
-                        data->nuclei[i].gene_activity[g] = 0.0f;
-                        data->nuclei[i].protein_level[g]  = 0.0f;
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
+                    data->nuclei[i].neuron_id = old_nuc[i].id;
+                    data->nuclei[i].enabled = old_nuc[i].en;
+                    data->nuclei[i].consolidation_mode = old_nuc[i].cm;
+                    data->nuclei[i].consolidation_interval_ticks = old_nuc[i].ci;
+                    data->nuclei[i].last_consolidation_tick = old_nuc[i].lc;
+                    for (int g = 0; g < 36; g++) {
+                        *gene_activity_slot(&data->nuclei[i], g) = old_nuc[i].ga[g];
+                        *gene_protein_slot(&data->nuclei[i], g)  = old_nuc[i].pl[g];
                     }
+                    data->nuclei[i].protein_synthesis_rate = old_nuc[i].ps;
+                    data->nuclei[i].pcreb_level = old_nuc[i].pc; data->nuclei[i].erk_level = old_nuc[i].er;
+                    data->nuclei[i].nfkb_level = old_nuc[i].nf; data->nuclei[i].mtorc1_level = old_nuc[i].mt;
+                    data->nuclei[i].amino_acid_level = old_nuc[i].aa;
                 }
             } else if (data->header.file_sz_nucleus == BION_NUCLEUS_SIZE_V46) {
                 NucleusV46 nv46;
                 for (uint32_t i = 0; i < data->num_nuclei; i++) {
                     if (fread(&nv46, sizeof(NucleusV46), 1, f) != 1) break;
-                    memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                    memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                     bion_migrate_nucleus_v46(&nv46, &data->nuclei[i]);
                 }
             } else {
@@ -904,7 +1115,7 @@ int bion_load_cuda(const char* filename, BionData* data) {
         data->nuclei = new (std::nothrow) Nucleus[data->num_nuclei];
         if (data->nuclei) {
             for (uint32_t i = 0; i < data->num_nuclei; i++) {
-                memset(&data->nuclei[i], 0, sizeof(Nucleus));
+                memset(&data->nuclei[i], 0, sizeof(Nucleus)); gene_pool_init(&data->nuclei[i]);
                 data->nuclei[i].neuron_id = data->neurons[i].id;
                 data->nuclei[i].enabled = 1;
                 data->nuclei[i].consolidation_mode = 3;
@@ -977,7 +1188,18 @@ int bion_load_cuda(const char* filename, BionData* data) {
                 data->segments[b].intra_connection_count++] = i;
         }
     }
-    
+
+    // v16: NT-блок (SoA, count-prefixed) — читаем после nuclei. Старый файл → EOF → nc=0.
+    {
+        int32_t nc = 0;
+        if (fread(&nc, sizeof(int32_t), 1, f) == 1 && nc > 0 && nc <= g_nt_count) {
+            size_t nt_total = (size_t)data->num_segments * 2 * (size_t)nc
+                            + (size_t)data->num_synapses * (size_t)nc;
+            if (nt_total > 0 && data->nt_storage)
+                fread(data->nt_storage, sizeof(float), nt_total, f);
+        }
+    }
+
     return 0;
 }
 

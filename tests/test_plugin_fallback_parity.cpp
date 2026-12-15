@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include "kernel_dispatch.h"
 
@@ -62,9 +63,9 @@ struct TestSegment {
         seg.extra_ions[ION_CA] = 1.2f;
         seg.extra_ions[ION_CL] = 130.0f;
 
-        seg.modifiers[0].type = mod_type;
-        seg.modifiers[0].density = density;
-        memset(seg.modifiers[0].state, 0, sizeof(seg.modifiers[0].state));
+        seg_modifier(&seg, 0).type = mod_type;
+        seg_modifier(&seg, 0).density = density;
+        memset(seg_modifier(&seg, 0).state, 0, sizeof(seg_modifier(&seg, 0).state));
         seg.modifier_count = 1;
         tick = 0;
     }

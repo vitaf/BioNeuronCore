@@ -41,9 +41,9 @@ static double mapk_erk_current_impl(Modifier* m, Segment* s, float dt) {
 
     // Cross-talk: nuclear ERK boosts CREB pCREB on same segment
     for (uint8_t j = 0; j < s->modifier_count; j++) {
-        if (s->modifiers[j].type == MOD_NB_CREB_TRANSCRIPTION) {
-            s->modifiers[j].state[0] += m->state[3] * 0.01f * dt / 1000.0f;
-            if (s->modifiers[j].state[0] > 1.0f) s->modifiers[j].state[0] = 1.0f;
+        if (seg_modifier(s, j).type == MOD_NB_CREB_TRANSCRIPTION) {
+            seg_modifier(s, j).state[0] += m->state[3] * 0.01f * dt / 1000.0f;
+            if (seg_modifier(s, j).state[0] > 1.0f) seg_modifier(s, j).state[0] = 1.0f;
         }
     }
 

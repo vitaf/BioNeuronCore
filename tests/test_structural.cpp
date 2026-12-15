@@ -7,11 +7,12 @@
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch.hpp>
 #include "types.h"
+#include "modifier_helpers.h"
 #include "modifier_interface.h"
 #include <cmath>
 
-extern double metabotropic_current(Modifier*, Segment*, float);
-extern double synaptic_release_current(Modifier*, Segment*, float);
+extern double metabotropic_current(Modifier*, Segment*, float, const SoAStorage*);
+extern double synaptic_release_current(Modifier*, Segment*, float, const SoAStorage*);
 
 static void init_segment(Segment* s) {
     memset(s, 0, sizeof(Segment));
@@ -41,25 +42,25 @@ static Modifier make_mod(uint8_t type, float density = 1.0f) {
 
 TEST_CASE("Metabotropic (3): NT drives GIRK K+ current (GHK)", "[structural]") {
     Segment seg = {}; init_segment(&seg);
-    seg.neurotransmitter[NT_GLUTAMATE] = 1.0f;  // суммарный NT → occupancy
-    seg.modifiers[0] = make_mod(MOD_METABOTROPIC);
+    seg_neuro_nt(&seg, NT_GLUTAMATE) = 1.0f;  // суммарный NT → occupancy
+    seg_modifier(&seg, 0) = make_mod(MOD_METABOTROPIC);
     seg.modifier_count = 1;
 
-    for (int t = 0; t < 1000; t++) metabotropic_current(&seg.modifiers[0], &seg, 1.0f);
+    for (int t = 0; t < 1000; t++) metabotropic_current(&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     // G-белковая активация выросла, ток ненулевой (GHK K⁺)
-    REQUIRE(seg.modifiers[0].state[0] > 0.3f);
-    float I = metabotropic_current(&seg.modifiers[0], &seg, 1.0f);
+    REQUIRE(seg_modifier(&seg, 0).state[0] > 0.3f);
+    float I = metabotropic_current(&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf(I) > 1e-4f);
 }
 
 TEST_CASE("Synaptic release (5): Ca2+ drives SK-like K+ current (GHK)", "[structural]") {
     Segment seg = {}; init_segment(&seg);
     seg.intra_ions[ION_CA] = 0.002f;  // 2 µM — выше K_d=0.5µM
-    seg.modifiers[0] = make_mod(MOD_SYNAPTIC_RELEASE);
+    seg_modifier(&seg, 0) = make_mod(MOD_SYNAPTIC_RELEASE);
     seg.modifier_count = 1;
 
-    for (int t = 0; t < 1000; t++) synaptic_release_current(&seg.modifiers[0], &seg, 1.0f);
-    REQUIRE(seg.modifiers[0].state[0] > 0.5f);  // Ca²⁺-сенсор активирован
-    float I = synaptic_release_current(&seg.modifiers[0], &seg, 1.0f);
+    for (int t = 0; t < 1000; t++) synaptic_release_current(&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
+    REQUIRE(seg_modifier(&seg, 0).state[0] > 0.5f);  // Ca²⁺-сенсор активирован
+    float I = synaptic_release_current(&seg_modifier(&seg, 0), &seg, 1.0f, &g_soa);
     REQUIRE(fabsf(I) > 1e-4f);
 }
