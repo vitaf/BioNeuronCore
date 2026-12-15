@@ -735,7 +735,8 @@ static void core_run_tick_impl(Segment* segments, uint32_t* num_segments, uint32
     if (ptrs && *ptrs->cons_started) {
         ptrs->cons->applyPendingEvents(segments, num_segments, max_segments,
                                         connections, num_connections, max_connections,
-                                        synapses, num_synapses, max_synapses);
+                                        synapses, num_synapses, max_synapses,
+                                        tick);
     }
 }
 

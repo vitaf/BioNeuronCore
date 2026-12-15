@@ -411,6 +411,11 @@ add_executable(test_consolidation_plasticity tests/test_consolidation_plasticity
 target_link_libraries(test_consolidation_plasticity biocore)
 target_compile_options(test_consolidation_plasticity PRIVATE -O2 -Wall)
 
+add_executable(test_consolidation_queue_race tests/test_consolidation_queue_race.cpp)
+target_link_libraries(test_consolidation_queue_race biocore)
+target_compile_options(test_consolidation_queue_race PRIVATE -O2 -Wall)
+add_test(NAME test_consolidation_queue_race COMMAND test_consolidation_queue_race)
+
 add_executable(test_plugin_manager tests/test_plugin_manager.cpp)
 target_link_libraries(test_plugin_manager biocore)
 target_compile_options(test_plugin_manager PRIVATE -O2 -Wall)

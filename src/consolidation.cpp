@@ -12,6 +12,24 @@
 #include <cstring>
 #include <cmath>
 
+namespace {
+
+// Reserves the next slot of the pending-event queue and zeroes it.
+// The caller must hold event_mutex_. Returns nullptr when the queue is full,
+// so event_count_ never exceeds MAX_CONSOL_EVENTS (the old fetch_add kept
+// counting past the end of the array even when the slot was skipped).
+ConsolidationEvent* reserve_event_slot(ConsolidationEvent* events,
+                                       std::atomic<uint32_t>& count) {
+    const uint32_t idx = count.load(std::memory_order_relaxed);
+    if (idx >= MAX_CONSOL_EVENTS) return nullptr;
+    ConsolidationEvent* evt = &events[idx];
+    memset(evt, 0, sizeof(*evt));
+    count.store(idx + 1, std::memory_order_release);
+    return evt;
+}
+
+}  // namespace
+
 ConsolidationThread::ConsolidationThread() {}
 
 ConsolidationThread::~ConsolidationThread() {
@@ -216,17 +234,30 @@ void ConsolidationThread::updateNucleusFromSoma(Segment* segments, Neuron* neuro
 
 uint32_t ConsolidationThread::applyPendingEvents(Segment* segments, uint32_t* num_segments_ptr, uint32_t max_segments,
                                                    IntraConnection* connections, uint32_t* num_connections_ptr, uint32_t max_connections,
-                                                   Synapse* synapses, uint32_t* num_synapses_ptr, uint32_t max_synapses) {
+                                                   Synapse* synapses, uint32_t* num_synapses_ptr, uint32_t max_synapses,
+                                                   uint64_t current_tick) {
     uint32_t num_segments = *num_segments_ptr;
     (void)connections; (void)num_connections_ptr; (void)max_connections; (void)max_segments;  // до Task 4 (вставка сегментов)
-    uint32_t count = event_count_.load();
-    if (count == 0) return 0;
+    // Lock-free hint only: an empty queue is skipped without taking the lock.
+    // A stale zero merely postpones the events to the next tick; the count
+    // that drives the loop below is re-read under event_mutex_.
+    if (event_count_.load(std::memory_order_acquire) == 0) return 0;
+
+    std::lock_guard<std::mutex> lock(event_mutex_);
+    uint32_t count = event_count_.load(std::memory_order_relaxed);
+    if (count > MAX_CONSOL_EVENTS) count = MAX_CONSOL_EVENTS;
 
     uint32_t applied = 0;
-    std::lock_guard<std::mutex> lock(event_mutex_);
+    uint32_t kept = 0;  // events not due yet, compacted to the queue front
 
     for (uint32_t i = 0; i < count; i++) {
         ConsolidationEvent* evt = &pending_events_[i];
+
+        if (evt->apply_tick > current_tick) {
+            if (kept != i) pending_events_[kept] = *evt;
+            kept++;
+            continue;
+        }
 
         switch (evt->event_type) {
             case CONSOL_EVENT_DIAMETER_CHANGE: {
@@ -415,15 +446,15 @@ uint32_t ConsolidationThread::applyPendingEvents(Segment* segments, uint32_t* nu
         }
     }
 
-    event_count_.store(0);
+    event_count_.store(kept, std::memory_order_release);
     return applied;
 }
 
 bool ConsolidationThread::enqueueEvent(const ConsolidationEvent& evt) {
     std::lock_guard<std::mutex> lock(event_mutex_);
-    uint32_t idx = event_count_.fetch_add(1);
-    if (idx >= MAX_CONSOL_EVENTS) { event_count_.fetch_sub(1); return false; }
-    pending_events_[idx] = evt;
+    ConsolidationEvent* slot = reserve_event_slot(pending_events_, event_count_);
+    if (!slot) return false;
+    *slot = evt;
     return true;
 }
 
@@ -575,7 +606,9 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
     }
 
     // ── Фаза 3: структурные решения ─────────────────────────────────
-    std::lock_guard<std::mutex> event_lock(event_mutex_);
+    // unique_lock: released before phase 3e, whose enqueueEvent() takes
+    // event_mutex_ itself (std::mutex is not recursive).
+    std::unique_lock<std::mutex> event_lock(event_mutex_);
     if (event_count_.load() >= MAX_CONSOL_EVENTS - 10) return; // почти заполнена
 
     for (uint32_t n = 0; n < num_nuclei_; n++) {
@@ -602,13 +635,13 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
                     calcineurin = seg_modifier(post, j).state[0];
 
             if (calcineurin > 0.3f && syn->weight < 0.05f && p_detach > 0.3f) {
-                uint32_t evt_idx = event_count_.fetch_add(1);
-                if (evt_idx < MAX_CONSOL_EVENTS) {
-                    pending_events_[evt_idx].event_type = CONSOL_EVENT_DELETE_SYNAPSE;
-                    pending_events_[evt_idx].neuron_id = nc->neuron_id;
-                    pending_events_[evt_idx].segment_a = syn->pre_segment;
-                    pending_events_[evt_idx].segment_b = syn->post_segment;
-                    pending_events_[evt_idx].apply_tick = current_tick + 100;
+                ConsolidationEvent* evt = reserve_event_slot(pending_events_, event_count_);
+                if (evt) {
+                    evt->event_type = CONSOL_EVENT_DELETE_SYNAPSE;
+                    evt->neuron_id = nc->neuron_id;
+                    evt->segment_a = syn->pre_segment;
+                    evt->segment_b = syn->post_segment;
+                    evt->apply_tick = current_tick + 100;
                     events_for_this_neuron++;
                 }
                 break; // не более 1 удаления за цикл
@@ -658,16 +691,16 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
             }
 
             if (best_seg != UINT32_MAX) {
-                uint32_t evt_idx = event_count_.fetch_add(1);
-                if (evt_idx < MAX_CONSOL_EVENTS) {
-                    pending_events_[evt_idx].event_type = CONSOL_EVENT_NEW_SYNAPSE;
-                    pending_events_[evt_idx].neuron_id = nc->neuron_id;
-                    pending_events_[evt_idx].segment_a = best_seg;
-                    pending_events_[evt_idx].segment_b = best_post_seg;
-                    pending_events_[evt_idx].param1 = 0.1f;  // weight
-                    pending_events_[evt_idx].param2 = 0.1f;  // post_area
-                    pending_events_[evt_idx].param3 = 0.1f;  // pre_area
-                    pending_events_[evt_idx].apply_tick = current_tick + 100;
+                ConsolidationEvent* evt = reserve_event_slot(pending_events_, event_count_);
+                if (evt) {
+                    evt->event_type = CONSOL_EVENT_NEW_SYNAPSE;
+                    evt->neuron_id = nc->neuron_id;
+                    evt->segment_a = best_seg;
+                    evt->segment_b = best_post_seg;
+                    evt->param1 = 0.1f;  // weight
+                    evt->param2 = 0.1f;  // post_area
+                    evt->param3 = 0.1f;  // pre_area
+                    evt->apply_tick = current_tick + 100;
                 }
             }
         }
@@ -692,14 +725,13 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
             // Применяем к соме и дендритам нейрона (вариант B: фильтр neuron_id, не сплошность)
             for (uint32_t i = 0; i < *num_segments_ptr_; i++) {
                 if (segments_[i].neuron_id != nc->neuron_id) continue;
-                uint32_t evt_idx = event_count_.fetch_add(1);
-                if (evt_idx < MAX_CONSOL_EVENTS) {
-                    pending_events_[evt_idx].event_type = CONSOL_EVENT_DIAMETER_CHANGE;
-                    pending_events_[evt_idx].neuron_id = nc->neuron_id;
-                    pending_events_[evt_idx].segment_a = i;
-                    pending_events_[evt_idx].param1 = delta_r;
-                    pending_events_[evt_idx].apply_tick = current_tick + 100;
-                }
+                ConsolidationEvent* evt = reserve_event_slot(pending_events_, event_count_);
+                if (!evt) break;  // queue full
+                evt->event_type = CONSOL_EVENT_DIAMETER_CHANGE;
+                evt->neuron_id = nc->neuron_id;
+                evt->segment_a = i;
+                evt->param1 = delta_r;
+                evt->apply_tick = current_tick + 100;
             }
         }
 
@@ -713,14 +745,14 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
                 if (synapses_[s].post_segment >= *num_segments_ptr_) continue;
                 if (segments_[synapses_[s].post_segment].neuron_id != nc->neuron_id) continue;
 
-                uint32_t evt_idx = event_count_.fetch_add(1);
-                if (evt_idx < MAX_CONSOL_EVENTS) {
-                    pending_events_[evt_idx].event_type = CONSOL_EVENT_RECEPTOR_CHANGE;
-                    pending_events_[evt_idx].neuron_id = nc->neuron_id;
-                    pending_events_[evt_idx].segment_b = synapses_[s].post_segment;
-                    pending_events_[evt_idx].param1 = gluR_change;
-                    pending_events_[evt_idx].param2 = MOD_NT_RECEPTOR_AMPA;
-                    pending_events_[evt_idx].apply_tick = current_tick + 100;
+                ConsolidationEvent* evt = reserve_event_slot(pending_events_, event_count_);
+                if (evt) {
+                    evt->event_type = CONSOL_EVENT_RECEPTOR_CHANGE;
+                    evt->neuron_id = nc->neuron_id;
+                    evt->segment_b = synapses_[s].post_segment;
+                    evt->param1 = gluR_change;
+                    evt->param2 = MOD_NT_RECEPTOR_AMPA;
+                    evt->apply_tick = current_tick + 100;
                 }
                 break; // один синапс за цикл
             }
@@ -745,17 +777,17 @@ void ConsolidationThread::runConsolidationCycle(uint64_t current_tick) {
 
             if (event_count_.load() >= MAX_CONSOL_EVENTS - 10) break;
 
-            uint32_t evt_idx = event_count_.fetch_add(1);
-            if (evt_idx < MAX_CONSOL_EVENTS) {
-                pending_events_[evt_idx].event_type = CONSOL_EVENT_MODIFIER_DENSITY;
-                pending_events_[evt_idx].neuron_id = nc->neuron_id;
-                pending_events_[evt_idx].param1 = (float)m->mod_type;
-                pending_events_[evt_idx].param2 = target_density;
-                pending_events_[evt_idx].apply_tick = current_tick + 200;
-            }
+            ConsolidationEvent* evt = reserve_event_slot(pending_events_, event_count_);
+            if (!evt) break;  // queue full
+            evt->event_type = CONSOL_EVENT_MODIFIER_DENSITY;
+            evt->neuron_id = nc->neuron_id;
+            evt->param1 = (float)m->mod_type;
+            evt->param2 = target_density;
+            evt->apply_tick = current_tick + 200;
         }
     }
 
     // Фаза 3e: топология роста/элиминации отростков (tip-сегменты → события)
+    event_lock.unlock();
     emitTopologyEvents(current_tick);
 }
