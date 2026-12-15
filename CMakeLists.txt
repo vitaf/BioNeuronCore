@@ -969,6 +969,18 @@ set_tests_properties(test_trpv1 PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_ion_conservation_channels tests/test_ion_conservation_channels.cpp)
+target_link_libraries(test_ion_conservation_channels biocore dl)
+target_link_options(test_ion_conservation_channels PRIVATE -rdynamic)
+target_compile_options(test_ion_conservation_channels PRIVATE -O2 -Wall)
+target_compile_definitions(test_ion_conservation_channels PRIVATE BIOCORE_PLUGIN_DIR="${PLUGIN_OUTPUT_DIR}")
+add_dependencies(test_ion_conservation_channels builtin_plugins)
+add_test(NAME test_ion_conservation_channels COMMAND test_ion_conservation_channels)
+set_tests_properties(test_ion_conservation_channels PROPERTIES
+    TIMEOUT 60
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 add_executable(test_gabab tests/test_gabab.cpp)
 target_link_libraries(test_gabab biocore dl)
 target_compile_options(test_gabab PRIVATE -O2 -Wall)

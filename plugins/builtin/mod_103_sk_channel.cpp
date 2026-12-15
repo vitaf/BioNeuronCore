@@ -55,8 +55,10 @@ static double sk_channel_current_impl(Modifier* m, Segment* s, float dt) {
     float volume = segment_volume(s);
     float charge_per_mole_vol = FARADAY_CONST * volume / 1000.0f;
     s->intra_ions[ION_K] -= (I_K * dt) / charge_per_mole_vol;
+    s->extra_ions[ION_K] += (I_K * dt) / (charge_per_mole_vol * EXTRA_VOLUME_RATIO);
 
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
+    plugin_clamp_ions(s->extra_ions, ION_COUNT);
 
     return -I_K;  // K⁺ выходит = гиперполяризующий
 }

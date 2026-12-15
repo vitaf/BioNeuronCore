@@ -42,7 +42,9 @@ static double cav31_current_impl(Modifier* m, Segment* s, float dt) {
     float volume = segment_volume(s);
     float charge_per_mole = FARADAY_CONST * volume / 1000.0f;
     s->intra_ions[ION_CA] -= (I_CaT * dt) / (2.0f * charge_per_mole);
+    s->extra_ions[ION_CA] += (I_CaT * dt) / (2.0f * charge_per_mole * EXTRA_VOLUME_RATIO);
     plugin_clamp_ions(s->intra_ions, ION_COUNT);
+    plugin_clamp_ions(s->extra_ions, ION_COUNT);
     return -I_CaT;
 }
 
