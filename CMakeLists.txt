@@ -290,6 +290,12 @@ add_executable(test_simulation_host tests/test_simulation_host.cpp)
 target_link_libraries(test_simulation_host biocore)
 target_compile_options(test_simulation_host PRIVATE -O2 -Wall)
 
+add_executable(test_ecb_dt_invariance tests/test_ecb_dt_invariance.cpp src/daemon_state.cpp)
+target_include_directories(test_ecb_dt_invariance PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_ecb_dt_invariance biocore)
+target_compile_options(test_ecb_dt_invariance PRIVATE -O2 -Wall)
+add_test(NAME test_ecb_dt_invariance COMMAND test_ecb_dt_invariance)
+
 add_executable(test_bion_loader_host tests/test_bion_loader_host.cpp)
 target_link_libraries(test_bion_loader_host biocore)
 target_compile_options(test_bion_loader_host PRIVATE -O2 -Wall)

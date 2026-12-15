@@ -251,7 +251,7 @@ void compute_plasticity(sycl::queue& q, Segment* segs, Synapse* syns,
                 float ecb = seg_modifier(st, post, j).state[0];
                 if (ecb > 0.0f) {
                     syn_cleft_nt(st, syn, NT_ENDOCANNABINOID) += ecb * 0.1f * dt;
-                    seg_modifier(st, post, j).state[0] *= 0.9f;
+                    seg_modifier(st, post, j).state[0] *= sycl::exp(-dt / ECB_CONSUME_TAU_MS);
                 }
                 break;
             }
