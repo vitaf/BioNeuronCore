@@ -15,12 +15,13 @@
 static double nb_nmda_moradi_full_impl(Modifier* m, Segment* s, float dt) {
     // ✅ ДОСТОВЕРНО — Moradi A/B/C/g/z + Q10 + spk_proxy заменены на честный ionotropic + Mg-блок
     // (single-source с типом 9). Читает neurotransmitter[NT_GLUTAMATE].
-    double I = ionotropic_ghk_current(m, s, dt, 1.0f, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
-                                     NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS);
     float mg = s->extra_ions[ION_MG];
     if (mg < 0.01f) mg = 1.0f;
     float mg_block = 1.0f / (1.0f + (mg / NMDA_MG_K0_MM) * expf(-NMDA_MG_COEF_PER_MV * s->V_m));
-    return I * mg_block;
+    // Block goes in as mod_scale, so the Na+/K+/Ca2+ fluxes are scaled as well as the current.
+    return ionotropic_ghk_current(m, s, dt, 1.0f, NMDA_EC50_REL, NMDA_TAU_RISE_MS, NMDA_TAU_DECAY_MS,
+                                  NT_GLUTAMATE, NMDA_P_NA_RATIO, NMDA_P_K_RATIO, NMDA_P_CA_RATIO, false, NMDA_TAU_DESENS_MS,
+                                  0.0f, mg_block);
 }
 
 extern "C" int biocore_plugin_init() {
