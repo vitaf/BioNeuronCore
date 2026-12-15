@@ -1567,7 +1567,7 @@ DATA = [
 
     (79, "NB_CREB_Transcription", "1.0.0", "Сома-модификаторы",
      "Ферментативный (сигнальный каскад: Ca²⁺ → CaMK → pCREB → транскрипция генов → структурная пластичность)",
-     "CREB-транскрипционный каскад: ядерный Ca²⁺ → CaMK (Hill n=2, K=0.5mM Ca²⁺) → "
+     "CREB-транскрипционный каскад: ядерный Ca²⁺ → CaMK (Hill n=2, K=0.5uM Ca²⁺) → "
      "pCREB (tau=5000ms) → late genes (tau=30000ms) → structural plasticity (tau=300000ms). "
      "Результат каскада пишется в transcription_signal.",
      "intra_ions[Ca²⁺] (ядерный/цитоплазматический), активация через CaMK (Ca²⁺/кальмодулин-зависимая киназа II)",
@@ -1578,7 +1578,7 @@ DATA = [
      "транскрипции для нейрональной пластичности и выживания.",
      "Ядро (nucleus). Ca²⁺-сигнал передаётся от дендритных шипиков "
      "(через кальмодулин → CaMK translocation в ядро).",
-     "CaMK активация: active_CaMK = Ca²⁺^2/(Ca²⁺^2 + K_CaMK^2), Hill n=2, K=0.5mM. "
+     "CaMK активация: active_CaMK = Ca²⁺^2/(Ca²⁺^2 + K_CaMK^2), Hill n=2, K=0.5uM. "
      "dpCREB/dt = (active_CaMK - pCREB)/tau_pCREB, tau_pCREB=5000ms. "
      "dLateGenes/dt = (pCREB - LateGenes) / tau_genes, tau_genes=30000ms. "
      "dStructuralPlast/dt = (LateGenes - StructPlast) / tau_struct, tau_struct=300000ms (~5 min). "

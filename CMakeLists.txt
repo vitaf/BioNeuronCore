@@ -271,6 +271,13 @@ add_executable(test_nb_receptors tests/test_nb_receptors.cpp)
 target_link_libraries(test_nb_receptors biocore)
 target_compile_options(test_nb_receptors PRIVATE -O2 -Wall)
 
+add_executable(test_creb_ca_units tests/test_creb_ca_units.cpp)
+target_link_libraries(test_creb_ca_units biocore dl)
+target_link_options(test_creb_ca_units PRIVATE -rdynamic)
+target_compile_options(test_creb_ca_units PRIVATE -O2 -Wall)
+add_test(NAME test_creb_ca_units COMMAND test_creb_ca_units)
+set_tests_properties(test_creb_ca_units PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+
 add_executable(test_molecular_cascades tests/test_molecular_cascades.cpp)
 target_link_libraries(test_molecular_cascades biocore)
 target_compile_options(test_molecular_cascades PRIVATE -O2 -Wall)
