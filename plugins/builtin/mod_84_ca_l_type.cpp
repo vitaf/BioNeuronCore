@@ -18,6 +18,15 @@ static double ca_l_type_current_impl(Modifier* m, Segment* s, float dt) {
     double k = (m->state[4] > 0.0f) ? m->state[4] : 6.9f;  // slope (Cav1.2)
     double gamma_ps = (m->state[2] > 0.0f) ? m->state[2] : 25.0f;  // γ (пС, L-type)
 
+    // state[6] = one-time init flag. Modifiers are zero-initialized, but h_VDI
+    // (state[1]) and h_CDI (state[5]) are availabilities (1 = not inactivated):
+    // start them at 1 on the first tick unless they were set explicitly.
+    if (m->state[6] == 0.0f) {
+        m->state[6] = 1.0f;
+        if (m->state[1] == 0.0f) m->state[1] = 1.0f;
+        if (m->state[5] == 0.0f) m->state[5] = 1.0f;
+    }
+
     // Активация: Boltzmann, высокий порог
     float m_inf = 1.0f / (1.0f + expf(-(V - Vhalf) / (k + 1e-6f)));
     float tau_m = 3.0f;

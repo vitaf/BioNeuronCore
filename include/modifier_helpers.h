@@ -1413,8 +1413,15 @@ static inline BIOCORE_HOST_DEVICE double ionotropic_ghk_current(Modifier* m, Seg
 
 // NMDA CDI (Ca²⁺/кальмодулин-инактивация, единая для GluN2A/GluN2B) + глицин-коагонист (насыщен).
 // state[2] — гейт CDI. Коагонист — константа (глицин/D-серин насыщен в синапсе, фактор ≈0.91).
+// state[6] - one-time init flag (zero-initialized h_CDI starts at 1).
 // Единый источник для fallback (receptors_biological.cpp) и плагина (mod_09_nmda.cpp).
 static inline BIOCORE_HOST_DEVICE double nmda_cdi_coagonist(Modifier* m, Segment* s, float dt) {
+    // Modifiers are zero-initialized, but state[2] is an availability (1 = no
+    // CDI); with tau_recovery = 9 s a zero start silenced NMDA for seconds.
+    if (m->state[6] == 0.0f) {
+        m->state[6] = 1.0f;
+        if (m->state[2] == 0.0f) m->state[2] = 1.0f;
+    }
     double Ca_uM = s->intra_ions[ION_CA] * MM_TO_UM;
     double cdi_inf = 1.0 - NMDA_CDI_MAX * Ca_uM / (Ca_uM + NMDA_CDI_KD_UM);
     float tau = (cdi_inf < m->state[2]) ? NMDA_CDI_TAU_ONSET_MS : NMDA_CDI_TAU_RECOVERY_MS;
