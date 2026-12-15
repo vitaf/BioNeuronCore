@@ -472,9 +472,9 @@ static void core_run_tick_impl(Segment* segments, uint32_t* num_segments, uint32
             // модулируют RRP_max и release_probability.
             // Только при активной консолидации (GRN поддерживает protein levels).
             // Оптимизация: прямой доступ nucleus_index == neuron_id.
-            if (g_consolidation_started) {
+            if (ptrs && *ptrs->cons_started && ptrs->cons) {
                 float protein_levels[GENE_COUNT];
-                if (g_consolidation.getProteinLevel(pre->neuron_id, protein_levels))
+                if (ptrs->cons->getProteinLevel(pre->neuron_id, protein_levels))
                     rrp_apply_protein_mapping(syn, protein_levels);
             }
             rrp_do_recovery(&g_soa, syn, pre, dt);
@@ -660,7 +660,7 @@ static void core_run_tick_impl(Segment* segments, uint32_t* num_segments, uint32
                     float ecb = seg_modifier(post, j).state[0];
                     if (ecb > 0.0f) {
                         syn_cleft_nt(syn, NT_ENDOCANNABINOID) += ecb * 0.1f * dt;
-                        seg_modifier(post, j).state[0] *= 0.9f;
+                        seg_modifier(post, j).state[0] *= expf(-dt / ECB_CONSUME_TAU_MS);
                     }
                     break;
                 }

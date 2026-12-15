@@ -145,7 +145,9 @@ BIOCORE_HOST_DEVICE static inline float gap_junction_cam_update(float m_slow,
 #define PLAST_LTD_RATE     0.0001f
 #define PLAST_THETA_MIN    0.01f
 #define PLAST_ECB_RATE     0.1f
-#define PLAST_ECB_CONSUME  0.9f
+// Retrograde eCB consumption time constant: state[0] *= expf(-dt / ECB_CONSUME_TAU_MS)
+// (exp(-0.1 / 0.95) = 0.900, the former per-tick factor 0.9 at dt = 0.1 ms).
+#define ECB_CONSUME_TAU_MS 0.95f
 
 // ═══════════════════════════════════════════════════════════════
 // MEMBRANE
