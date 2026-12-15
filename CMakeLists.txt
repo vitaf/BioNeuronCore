@@ -816,6 +816,18 @@ set_tests_properties(test_pmca PROPERTIES
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
+add_executable(test_pmca_atp_stoichiometry tests/test_pmca_atp_stoichiometry.cpp)
+target_link_libraries(test_pmca_atp_stoichiometry biocore dl)
+target_link_options(test_pmca_atp_stoichiometry PRIVATE -rdynamic)
+target_compile_options(test_pmca_atp_stoichiometry PRIVATE -O2 -Wall)
+target_compile_definitions(test_pmca_atp_stoichiometry PRIVATE BIOCORE_PLUGIN_DIR="${PLUGIN_OUTPUT_DIR}")
+add_dependencies(test_pmca_atp_stoichiometry builtin_plugins)
+add_test(NAME test_pmca_atp_stoichiometry COMMAND test_pmca_atp_stoichiometry)
+set_tests_properties(test_pmca_atp_stoichiometry PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 60
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+)
+
 add_executable(test_ncx tests/test_ncx.cpp)
 target_link_libraries(test_ncx biocore dl)
 target_compile_options(test_ncx PRIVATE -O2 -Wall)
