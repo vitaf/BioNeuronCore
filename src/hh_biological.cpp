@@ -3472,14 +3472,22 @@ BIOCORE_DEVICE_CALLABLE double thermal_noise_current(Modifier* m, Segment* s, fl
 // state[0] = m_val (динамическая активация, 0-1)
 // state[1] = V_half (mV, default -38) — BIOREF: KCNQ2/3 в нейронах SCG
 // state[2] = k_slope (mV, default 10.0)
-// state[3] = g_max (nS, default 0.5) — BIOREF: 0.5-2.0 mS/cm²
+// state[3] = init flag (0 = not yet initialized; was documented as g_max, never read)
 // state[4] = tau_act (ms, default 100) — BIOREF: 50-200ms
 // state[5] = tau_deact (ms, default 60) — BIOREF: 20-100ms
-// state[6] = PIP2_factor (0-1, default 1.0)
+// state[6] = PIP2_factor (0-1, default 1.0; 0 after init = depleted -> closed)
 
 BIOCORE_DEVICE_CALLABLE double kv7_mcurrent_current(Modifier* m, Segment* s, float dt, const SoAStorage* st) {
     float V = s->V_m;
     float area = effective_area(m, s);
+
+    // One-time init: a zero-initialized Modifier has PIP2 = 0, which would keep the
+    // M-current closed forever. Start unset PIP2 at 1.0; an explicit state[6] = 0
+    // written after the first tick still closes the channel.
+    if (m->state[3] == 0.0f) {
+        m->state[3] = 1.0f;
+        if (m->state[6] == 0.0f) m->state[6] = 1.0f;
+    }
 
     // Параметры кинетики с разумными default
     double m_val = m->state[0];
