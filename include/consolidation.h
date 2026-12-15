@@ -65,9 +65,13 @@ public:
     // Потокобезопасное применение ожидающих событий к данным симуляции
     // Вызывается из simulation_host.cpp на шаге 5.
     // Возвращает количество применённых событий.
+    // Events whose apply_tick is later than current_tick stay queued (compacted
+    // to the front) for a later call; the default UINT64_MAX applies every
+    // queued event, as before.
     uint32_t applyPendingEvents(Segment* segments, uint32_t* num_segments_ptr, uint32_t max_segments,
                                 IntraConnection* connections, uint32_t* num_connections_ptr, uint32_t max_connections,
-                                Synapse* synapses, uint32_t* num_synapses_ptr, uint32_t max_synapses);
+                                Synapse* synapses, uint32_t* num_synapses_ptr, uint32_t max_synapses,
+                                uint64_t current_tick = UINT64_MAX);
 
     // Конфигурация
     void setGlobalInterval(uint32_t ticks);  // 0 = OFF
