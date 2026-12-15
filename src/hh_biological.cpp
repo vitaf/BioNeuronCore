@@ -179,7 +179,7 @@ BIOCORE_DEVICE_CALLABLE double ca_current(Modifier* m, Segment* s, float dt, con
     double vol = seg_volume(s);
     double cpm = charge_per_mole(vol);
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
-    s->extra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
     clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
 
@@ -664,7 +664,7 @@ BIOCORE_DEVICE_CALLABLE double ca_l_type_current(Modifier* m, Segment* s, float 
     double vol = seg_volume(s);
     double cpm = charge_per_mole(vol);
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
-    s->extra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
     clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
 
@@ -700,7 +700,7 @@ BIOCORE_DEVICE_CALLABLE double cav14_current(Modifier* m, Segment* s, float dt, 
     double vol = seg_volume(s);
     double cpm = charge_per_mole(vol);
     s->intra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm);
-    s->extra_ions[ION_CA] -= (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
+    s->extra_ions[ION_CA] += (I_Ca * dt) / (2.0f * cpm * EXTRA_VOLUME_RATIO);
     clamp_ions(s->intra_ions, ION_COUNT);
     clamp_ions(s->extra_ions, ION_COUNT);
 
